@@ -9,7 +9,7 @@ __pycache__/
 .flutter-plugins-dependencies
 .packages
 build/
-.env
+*.env
 *.pyc
 *.pyo
 *.log

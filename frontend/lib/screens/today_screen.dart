@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../models/task_drag_payload.dart';
 import '../models/task.dart';
 import '../providers/igris_app_state.dart';
 import '../screens/stats_screen.dart';
@@ -58,21 +59,21 @@ class _TodayScreenState extends State<TodayScreen> {
             child: TimelineView(
               tasks: todayTasks,
               currentTaskId: currentTask.id,
+              timerSnapshot: state.timerSnapshot,
               onTapTask: (task) => _showTaskDetails(
-                context,
-                task,
-                state.remoteGoalNameFor(task.goalId),
-              ),
-              onLongPressTask: (task) => _showTaskDetails(
                 context,
                 task,
                 state.remoteGoalNameFor(task.goalId),
               ),
               onCompleteTask: (task) => state.completeRemoteTask(task.id),
               onSkipTask: (task) => state.skipRemoteTask(task.id),
-              onToggleNotification: (task) =>
-                  state.toggleRemoteNotification(task.id),
-              onToggleAlarm: (task) => state.toggleRemoteAlarm(task.id),
+              onToggleAlarm: (task) => state.toggleTaskAlarm(task.id),
+              onPlayPomodoro: state.playPomodoro,
+              onPausePomodoro: state.pausePomodoro,
+              onResetPomodoro: state.resetPomodoro,
+              onSkipPomodoro: state.skipPomodoro,
+              onInsertTask: (payload, insertIndex) =>
+                  _handleTodayInsert(state, payload, insertIndex),
             ),
           ),
         ],
@@ -99,7 +100,7 @@ class _TodayScreenState extends State<TodayScreen> {
                 const SizedBox(height: 12),
                 Text(
                   state.tasksError == null
-                      ? 'Swipes and toggles now call FastAPI directly.'
+                      ? 'Today is driven by the backend timeline and task state.'
                       : 'Last API error: ${state.tasksError}',
                   style: const TextStyle(
                     color: AppTheme.textMuted,
@@ -111,6 +112,11 @@ class _TodayScreenState extends State<TodayScreen> {
                   onPressed: state.refreshRemoteTasks,
                   icon: const Icon(Icons.refresh_rounded),
                   label: const Text('Refresh tasks'),
+                ),
+                TextButton.icon(
+                  onPressed: state.rebuildSchedule,
+                  icon: const Icon(Icons.auto_fix_high_rounded),
+                  label: const Text('Rebuild schedule'),
                 ),
               ],
             ),
@@ -181,21 +187,21 @@ class _TodayScreenState extends State<TodayScreen> {
               child: TimelineView(
                 tasks: todayTasks,
                 currentTaskId: currentTask.id,
+                timerSnapshot: state.timerSnapshot,
                 onTapTask: (task) => _showTaskDetails(
-                  context,
-                  task,
-                  state.remoteGoalNameFor(task.goalId),
-                ),
-                onLongPressTask: (task) => _showTaskDetails(
                   context,
                   task,
                   state.remoteGoalNameFor(task.goalId),
                 ),
                 onCompleteTask: (task) => state.completeRemoteTask(task.id),
                 onSkipTask: (task) => state.skipRemoteTask(task.id),
-                onToggleNotification: (task) =>
-                    state.toggleRemoteNotification(task.id),
-                onToggleAlarm: (task) => state.toggleRemoteAlarm(task.id),
+                onToggleAlarm: (task) => state.toggleTaskAlarm(task.id),
+                onPlayPomodoro: state.playPomodoro,
+                onPausePomodoro: state.pausePomodoro,
+                onResetPomodoro: state.resetPomodoro,
+                onSkipPomodoro: state.skipPomodoro,
+                onInsertTask: (payload, insertIndex) =>
+                    _handleTodayInsert(state, payload, insertIndex),
               ),
             ),
             desktopSecondary: desktopAside,
@@ -206,6 +212,22 @@ class _TodayScreenState extends State<TodayScreen> {
     }
 
     return body;
+  }
+
+  Future<void> _handleTodayInsert(
+    IgrisAppState state,
+    TaskDragPayload payload,
+    int insertIndex,
+  ) {
+    switch (payload.source) {
+      case TaskDragSource.today:
+        return state.reorderTodayTasks(payload.sourceIndex, insertIndex);
+      case TaskDragSource.queue:
+        return state.moveQueueTaskToToday(
+          taskId: payload.task.id,
+          index: insertIndex,
+        );
+    }
   }
 
   static Future<void> _showTaskDetails(
@@ -242,7 +264,7 @@ class _TodayScreenState extends State<TodayScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Scheduled: ${task.scheduledTime == null ? 'Unscheduled' : formatter.format(task.scheduledTime!.toLocal())}',
+              'Scheduled: ${task.scheduledTime == null ? 'Not scheduled today' : formatter.format(task.scheduledTime!.toLocal())}',
               style: const TextStyle(color: AppTheme.textMuted),
             ),
             const SizedBox(height: 6),
@@ -252,7 +274,7 @@ class _TodayScreenState extends State<TodayScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Notification: ${task.notificationEnabled ? 'On' : 'Off'} • Alarm: ${task.alarmEnabled ? 'On' : 'Off'}',
+              'Deadline: ${task.deadline == null ? 'None' : formatter.format(task.deadline!.toLocal())}',
               style: const TextStyle(color: AppTheme.textMuted),
             ),
             const SizedBox(height: 16),

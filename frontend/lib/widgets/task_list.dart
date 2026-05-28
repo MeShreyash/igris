@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../models/task.dart';
+import '../models/task_drag_payload.dart';
 import '../theme/app_theme.dart';
 
 class TaskList extends StatelessWidget {
@@ -12,6 +13,7 @@ class TaskList extends StatelessWidget {
     required this.onTapTask,
     required this.onEditTask,
     required this.onDeleteTask,
+    required this.onInsertTask,
   });
 
   final List<Task> tasks;
@@ -19,62 +21,68 @@ class TaskList extends StatelessWidget {
   final ValueChanged<Task> onTapTask;
   final ValueChanged<Task> onEditTask;
   final ValueChanged<Task> onDeleteTask;
+  final Future<void> Function(TaskDragPayload payload, int insertIndex)
+      onInsertTask;
 
   @override
   Widget build(BuildContext context) {
     if (tasks.isEmpty) {
       return const Text(
-        'The Drawer is quiet right now. Everything is already assigned.',
+        'The queue is quiet right now. Everything is already assigned.',
         style: TextStyle(color: AppTheme.textMuted),
       );
     }
 
     return Column(
-      children: tasks
-          .map(
-            (task) => Padding(
+      children: [
+        for (var index = 0; index <= tasks.length; index++) ...[
+          _QueueInsertTarget(
+            onAccept: (payload) => onInsertTask(payload, index),
+          ),
+          if (index < tasks.length)
+            Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: LongPressDraggable<Task>(
-                data: task,
-                delay: const Duration(milliseconds: 180),
+              child: LongPressDraggable<TaskDragPayload>(
+                data: TaskDragPayload(
+                  task: tasks[index],
+                  source: TaskDragSource.queue,
+                  sourceIndex: index,
+                ),
                 feedback: Material(
                   color: Colors.transparent,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 320),
-                    child: Transform.scale(
-                      scale: 1.02,
-                      child: DrawerTaskCard(
-                        task: task,
-                        goalName: goalNameFor(task.goalId),
-                        onTap: () {},
-                        onEdit: () {},
-                        onDelete: () {},
-                        dragging: true,
-                      ),
+                  child: SizedBox(
+                    width: 320,
+                    child: DrawerTaskCard(
+                      task: tasks[index],
+                      goalName: goalNameFor(tasks[index].goalId),
+                      onTap: () {},
+                      onEdit: () {},
+                      onDelete: () {},
+                      dragging: true,
                     ),
                   ),
                 ),
                 childWhenDragging: Opacity(
-                  opacity: 0.34,
+                  opacity: 0.25,
                   child: DrawerTaskCard(
-                    task: task,
-                    goalName: goalNameFor(task.goalId),
-                    onTap: () => onTapTask(task),
-                    onEdit: () => onEditTask(task),
-                    onDelete: () => onDeleteTask(task),
+                    task: tasks[index],
+                    goalName: goalNameFor(tasks[index].goalId),
+                    onTap: () => onTapTask(tasks[index]),
+                    onEdit: () => onEditTask(tasks[index]),
+                    onDelete: () => onDeleteTask(tasks[index]),
                   ),
                 ),
                 child: DrawerTaskCard(
-                  task: task,
-                  goalName: goalNameFor(task.goalId),
-                  onTap: () => onTapTask(task),
-                  onEdit: () => onEditTask(task),
-                  onDelete: () => onDeleteTask(task),
+                  task: tasks[index],
+                  goalName: goalNameFor(tasks[index].goalId),
+                  onTap: () => onTapTask(tasks[index]),
+                  onEdit: () => onEditTask(tasks[index]),
+                  onDelete: () => onDeleteTask(tasks[index]),
                 ),
               ),
             ),
-          )
-          .toList(),
+        ],
+      ],
     );
   }
 }
@@ -182,17 +190,54 @@ class DrawerTaskCard extends StatelessWidget {
                 _MetaChip(label: task.status.toUpperCase()),
               ],
             ),
-            const SizedBox(height: 14),
-            const Text(
-              'Long press and drag to place in Today.',
-              style: TextStyle(
-                color: AppTheme.textMuted,
-                fontSize: 12,
-              ),
-            ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _QueueInsertTarget extends StatefulWidget {
+  const _QueueInsertTarget({required this.onAccept});
+
+  final Future<void> Function(TaskDragPayload payload) onAccept;
+
+  @override
+  State<_QueueInsertTarget> createState() => _QueueInsertTargetState();
+}
+
+class _QueueInsertTargetState extends State<_QueueInsertTarget> {
+  bool _hovering = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return DragTarget<TaskDragPayload>(
+      onWillAcceptWithDetails: (_) {
+        setState(() => _hovering = true);
+        return true;
+      },
+      onLeave: (_) => setState(() => _hovering = false),
+      onAcceptWithDetails: (details) async {
+        setState(() => _hovering = false);
+        await widget.onAccept(details.data);
+      },
+      builder: (context, candidateData, rejectedData) {
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          height: _hovering ? 32 : 8,
+          decoration: BoxDecoration(
+            color: _hovering
+                ? AppTheme.electricViolet.withValues(alpha: 0.12)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: _hovering
+                  ? AppTheme.electricViolet.withValues(alpha: 0.45)
+                  : Colors.transparent,
+            ),
+          ),
+        );
+      },
     );
   }
 }

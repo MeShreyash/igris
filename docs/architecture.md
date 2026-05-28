@@ -3,7 +3,10 @@
 ## Backend
 
 - FastAPI for REST APIs
-- SQLAlchemy models for `users`, `goals`, `tasks`, `daily_plans`, and `schedule_blocks`
+- Async Python service architecture
+- Redis-first MVP storage foundation for tasks, goals, timelines, queues, stats, and assistant memory
+- Repository / service / scheduler / worker / websocket layering for migration-safe storage access
+- SQLAlchemy artifacts still exist from an earlier backend iteration, but Redis is the intended MVP source of truth
 - JWT authentication using `python-jose`
 - Planner service for time blocking and overload detection
 - Analytics service for completion and productivity metrics
@@ -24,4 +27,3 @@
 - Light-work tasks are moved toward evening windows
 - Productive time is capped to reduce overload
 - Rescheduling carries over incomplete and overdue work intelligently
-

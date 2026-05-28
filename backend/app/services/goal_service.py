@@ -1,58 +1,49 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from uuid import uuid4
-
-from fastapi import HTTPException
+from fastapi import HTTPException, status
 
 from app.models.goal import Goal
+from app.repositories.goal_repository import GoalRepository
+from app.repositories.task_repository import TaskRepository
 from app.schemas.goal import GoalCreate, GoalUpdate
-from app.storage.memory_store import MemoryStore
 
 
 class GoalService:
-    def __init__(self, store: MemoryStore) -> None:
-        self.store = store
+    def __init__(
+        self,
+        goal_repository: GoalRepository,
+        task_repository: TaskRepository,
+    ) -> None:
+        self.goal_repository = goal_repository
+        self.task_repository = task_repository
 
-    def create_goal(self, payload: GoalCreate) -> Goal:
-        goal = Goal(
-            id=str(uuid4()),
-            name=payload.name,
-            priority=payload.priority,
-            created_at=datetime.now(timezone.utc),
-        )
-        self.store.goals[goal.id] = goal
-        return goal
+    async def create_goal(self, payload: GoalCreate) -> Goal:
+        goal = Goal(name=payload.name, priority=payload.priority)
+        return await self.goal_repository.create(goal)
 
-    def list_goals(self) -> list[Goal]:
-        return sorted(
-            self.store.goals.values(),
-            key=lambda goal: (-goal.priority, goal.created_at),
-        )
+    async def list_goals(self) -> list[Goal]:
+        return await self.goal_repository.list_all()
 
-    def get_goal(self, goal_id: str) -> Goal:
-        goal = self.store.goals.get(goal_id)
+    async def get_goal(self, goal_id) -> Goal:
+        goal = await self.goal_repository.get(goal_id)
         if goal is None:
-            raise HTTPException(status_code=404, detail="Goal not found")
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
         return goal
 
-    def update_goal(self, goal_id: str, payload: GoalUpdate) -> Goal:
-        goal = self.get_goal(goal_id)
-        updated = Goal(
-            id=goal.id,
-            name=payload.name if payload.name is not None else goal.name,
-            priority=payload.priority if payload.priority is not None else goal.priority,
-            created_at=goal.created_at,
-        )
-        self.store.goals[goal_id] = updated
-        return updated
+    async def update_goal(self, goal_id, payload: GoalUpdate) -> Goal:
+        goal = await self.get_goal(goal_id)
+        for field, value in payload.model_dump(exclude_unset=True).items():
+            setattr(goal, field, value)
+        await self.goal_repository.session.flush()
+        await self.goal_repository.session.refresh(goal)
+        return goal
 
-    def delete_goal(self, goal_id: str) -> dict[str, str]:
-        self.get_goal(goal_id)
-        if any(task.goal_id == goal_id for task in self.store.tasks.values()):
+    async def delete_goal(self, goal_id) -> dict[str, str]:
+        goal = await self.get_goal(goal_id)
+        if await self.task_repository.count_goal_tasks(goal.id) > 0:
             raise HTTPException(
-                status_code=400,
+                status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Goal cannot be deleted while tasks are linked to it",
             )
-        del self.store.goals[goal_id]
+        await self.goal_repository.delete(goal)
         return {"message": "Goal deleted"}

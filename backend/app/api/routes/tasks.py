@@ -1,86 +1,121 @@
-from fastapi import APIRouter, Depends, status
+from __future__ import annotations
 
-from app.api.deps import get_store
-from app.schemas.task import TaskActionResponse, TaskCreate, TaskRead, TaskUpdate
-from app.services.task_service import TaskService
-from app.storage.memory_store import MemoryStore
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_db_session, get_pomodoro_service, get_reschedule_service, get_task_service
+from app.schemas.pomodoro import PomodoroSessionRead, PomodoroStartRequest, PomodoroStopRequest
+from app.schemas.task import TaskActionResponse, TaskAnalytics, TaskCreate, TaskRead, TaskReorderRequest, TaskUpdate
 
 router = APIRouter()
 
 
-@router.get("", response_model=list[TaskRead])
-def list_tasks(store: MemoryStore = Depends(get_store)) -> list[TaskRead]:
-    tasks = TaskService(store).list_tasks()
-    return [TaskRead.model_validate(task) for task in tasks]
-
-
-@router.get("/{task_id}", response_model=TaskRead)
-def get_task(
-    task_id: str,
-    store: MemoryStore = Depends(get_store),
-) -> TaskRead:
-    task = TaskService(store).get_task(task_id)
-    return TaskRead.model_validate(task)
-
-
 @router.post("", response_model=TaskRead, status_code=status.HTTP_201_CREATED)
-def create_task(
+async def create_task(
     payload: TaskCreate,
-    store: MemoryStore = Depends(get_store),
+    session: AsyncSession = Depends(get_db_session),
 ) -> TaskRead:
-    task = TaskService(store).create_task(payload)
-    return TaskRead.model_validate(task)
+    task_service = get_task_service(session)
+    reschedule_service = get_reschedule_service(session)
+    task = await task_service.create_task(payload)
+    await session.flush()
+    await reschedule_service.reschedule()
+    await session.commit()
+    return await task_service.serialize_task(task)
+
+
+@router.get("", response_model=list[TaskRead])
+async def list_tasks(
+    session: AsyncSession = Depends(get_db_session),
+) -> list[TaskRead]:
+    service = get_task_service(session)
+    tasks = await service.list_tasks()
+    return [await service.serialize_task(task) for task in tasks]
+
+
+@router.post("/reorder", response_model=list[TaskRead])
+async def reorder_tasks(
+    payload: TaskReorderRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> list[TaskRead]:
+    task_service = get_task_service(session)
+    reschedule_service = get_reschedule_service(session)
+    tasks = await task_service.reorder_tasks(payload.tasks)
+    await session.flush()
+    await reschedule_service.reschedule()
+    await session.commit()
+    return [await task_service.serialize_task(task) for task in tasks]
 
 
 @router.put("/{task_id}", response_model=TaskRead)
-def update_task(
-    task_id: str,
+async def update_task(
+    task_id: UUID,
     payload: TaskUpdate,
-    store: MemoryStore = Depends(get_store),
+    session: AsyncSession = Depends(get_db_session),
 ) -> TaskRead:
-    task = TaskService(store).update_task(task_id, payload)
-    return TaskRead.model_validate(task)
+    task_service = get_task_service(session)
+    reschedule_service = get_reschedule_service(session)
+    task = await task_service.update_task(task_id, payload)
+    await session.flush()
+    await reschedule_service.reschedule()
+    await session.commit()
+    return await task_service.serialize_task(task)
 
 
 @router.delete("/{task_id}")
-def delete_task(
-    task_id: str,
-    store: MemoryStore = Depends(get_store),
+async def delete_task(
+    task_id: UUID,
+    session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, str]:
-    return TaskService(store).delete_task(task_id)
+    task_service = get_task_service(session)
+    reschedule_service = get_reschedule_service(session)
+    response = await task_service.delete_task(task_id)
+    await session.flush()
+    await reschedule_service.reschedule()
+    await session.commit()
+    return response
 
 
-@router.patch("/{task_id}/complete", response_model=TaskActionResponse)
-def complete_task(
-    task_id: str,
-    store: MemoryStore = Depends(get_store),
-) -> TaskActionResponse:
-    task = TaskService(store).complete_task(task_id)
-    return TaskActionResponse(message="Task marked complete", task=TaskRead.model_validate(task))
+@router.post("/{task_id}/start", response_model=PomodoroSessionRead)
+async def start_pomodoro(
+    task_id: UUID,
+    payload: PomodoroStartRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> PomodoroSessionRead:
+    service = get_pomodoro_service(session)
+    item = await service.start(task_id, is_break=payload.is_break)
+    await session.commit()
+    return service.serialize(item)
 
 
-@router.patch("/{task_id}/skip", response_model=TaskActionResponse)
-def skip_task(
-    task_id: str,
-    store: MemoryStore = Depends(get_store),
-) -> TaskActionResponse:
-    task = TaskService(store).skip_task(task_id)
-    return TaskActionResponse(message="Task marked skipped", task=TaskRead.model_validate(task))
+@router.post("/{task_id}/stop", response_model=PomodoroSessionRead)
+async def stop_pomodoro(
+    task_id: UUID,
+    payload: PomodoroStopRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> PomodoroSessionRead:
+    service = get_pomodoro_service(session)
+    item = await service.stop(task_id, ended_at=payload.ended_at)
+    await session.commit()
+    return service.serialize(item)
 
 
-@router.patch("/{task_id}/toggle-notification", response_model=TaskActionResponse)
-def toggle_notification(
-    task_id: str,
-    store: MemoryStore = Depends(get_store),
-) -> TaskActionResponse:
-    task = TaskService(store).toggle_notification(task_id)
-    return TaskActionResponse(message="Notification setting updated", task=TaskRead.model_validate(task))
+@router.get("/{task_id}/sessions", response_model=list[PomodoroSessionRead])
+async def list_sessions(
+    task_id: UUID,
+    session: AsyncSession = Depends(get_db_session),
+) -> list[PomodoroSessionRead]:
+    service = get_pomodoro_service(session)
+    items = await service.list_sessions(task_id)
+    return [service.serialize(item) for item in items]
 
 
-@router.patch("/{task_id}/toggle-alarm", response_model=TaskActionResponse)
-def toggle_alarm(
-    task_id: str,
-    store: MemoryStore = Depends(get_store),
-) -> TaskActionResponse:
-    task = TaskService(store).toggle_alarm(task_id)
-    return TaskActionResponse(message="Alarm setting updated", task=TaskRead.model_validate(task))
+@router.get("/{task_id}/analytics", response_model=TaskAnalytics)
+async def get_task_analytics(
+    task_id: UUID,
+    session: AsyncSession = Depends(get_db_session),
+) -> TaskAnalytics:
+    service = get_task_service(session)
+    return await service.build_analytics(task_id)

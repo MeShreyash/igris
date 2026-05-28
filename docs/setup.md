@@ -15,7 +15,11 @@
    ```
 6. Run the API:
    ```bash
-   uvicorn app.main:app --reload
+   .venv313/bin/python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+   ```
+7. Seed sample data for local exploration:
+   ```bash
+   DEBUG=false .venv313/bin/python -m scripts.seed_sample_data
    ```
 
 ## Frontend
@@ -28,19 +32,22 @@
    ```
 3. For web specifically:
    ```bash
-   flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:8000/api/v1
+   flutter run -d chrome --web-hostname localhost --web-port 3000 --dart-define=API_BASE_URL=http://127.0.0.1:8000/api/v1
+   ```
+4. Build the web app:
+   ```bash
+   flutter build web --dart-define=API_BASE_URL=http://127.0.0.1:8000/api/v1
    ```
 
 ## API surface
 
-- `POST /api/v1/signup`
-- `POST /api/v1/login`
 - `GET /api/v1/goals`
 - `POST /api/v1/goals`
 - `GET /api/v1/tasks`
 - `POST /api/v1/tasks`
-- `PATCH /api/v1/tasks/{id}`
-- `POST /api/v1/plan-day`
+- `PUT /api/v1/tasks/{id}`
+- `DELETE /api/v1/tasks/{id}`
 - `POST /api/v1/reschedule`
-- `POST /api/v1/voice-parse`
-- `GET /api/v1/stats`
+- `GET /api/v1/timeline/today`
+- `POST /api/v1/stats/mvp`
+- `POST /api/v1/assistant/chat`

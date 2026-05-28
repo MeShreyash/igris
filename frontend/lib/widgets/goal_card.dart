@@ -26,6 +26,8 @@ class GoalCard extends StatelessWidget {
         children: [
           Text(
             goal.name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
@@ -46,6 +48,8 @@ class GoalCard extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             '${(goal.progress * 100).round()}% progress',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: AppTheme.softBlue,
               fontWeight: FontWeight.w700,

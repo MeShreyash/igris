@@ -1,16 +1,17 @@
 from fastapi import APIRouter, Depends
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_store
+from app.api.deps import get_assistant_service, get_db_session
 from app.schemas.assistant import AssistantChatRequest, AssistantChatResponse
 from app.services.assistant_service import AssistantService
-from app.storage.memory_store import MemoryStore
 
 router = APIRouter()
 
 
 @router.post("/chat", response_model=AssistantChatResponse)
-def assistant_chat(
+async def assistant_chat(
     payload: AssistantChatRequest,
-    store: MemoryStore = Depends(get_store),
+    session: AsyncSession = Depends(get_db_session),
 ) -> AssistantChatResponse:
-    return AssistantService(store).chat(payload)
+    service = get_assistant_service(session)
+    return await service.chat(payload)

@@ -1,30 +1,48 @@
+from __future__ import annotations
+
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_store
-from app.schemas.planner import ScheduleResponse
-from app.schemas.task import TaskRead
-from app.services.schedule_service import ScheduleService
-from app.storage.memory_store import MemoryStore
+from app.api.deps import get_db_session, get_reschedule_service, get_timeline_service
+from app.schemas.reschedule import RescheduleRequest, RescheduleResponse
+from app.schemas.timeline import DayScheduleRead
+from app.services.realtime_service import timeline_hub
 
 router = APIRouter()
 
 
-@router.get("", response_model=list[TaskRead])
-def list_scheduled_tasks(store: MemoryStore = Depends(get_store)) -> list[TaskRead]:
-    return ScheduleService(store).get_all_scheduled()
+@router.post("/reschedule", response_model=RescheduleResponse)
+async def reschedule(
+    payload: RescheduleRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> RescheduleResponse:
+    service = get_reschedule_service(session)
+    response = await service.reschedule(
+        target_date=payload.target_date,
+        horizon_days=payload.horizon_days,
+    )
+    await session.commit()
+    return response
 
 
-@router.get("/today", response_model=ScheduleResponse)
-def get_today_schedule(store: MemoryStore = Depends(get_store)) -> ScheduleResponse:
-    return ScheduleService(store).get_schedule(datetime.now(timezone.utc).date())
+@router.get("/timeline/today", response_model=DayScheduleRead)
+async def timeline_today(
+    session: AsyncSession = Depends(get_db_session),
+) -> DayScheduleRead:
+    service = get_timeline_service(session)
+    return await service.get_day_schedule(datetime.now(timezone.utc).date())
 
 
-@router.get("/by-date", response_model=ScheduleResponse)
-def get_schedule_by_date(
-    day: str = Query(..., description="Date in YYYY-MM-DD format"),
-    store: MemoryStore = Depends(get_store),
-) -> ScheduleResponse:
-    target_date = datetime.fromisoformat(day).date()
-    return ScheduleService(store).get_schedule(target_date)
+@router.websocket("/timeline/ws")
+async def timeline_ws(websocket: WebSocket) -> None:
+    await timeline_hub.connect(websocket)
+    try:
+        while True:
+            message = await websocket.receive_text()
+            await timeline_hub.touch(websocket)
+            if message.strip().lower() == "ping":
+                await websocket.send_json({"type": "pong"})
+    except WebSocketDisconnect:
+        await timeline_hub.disconnect(websocket)

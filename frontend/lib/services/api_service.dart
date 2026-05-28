@@ -7,8 +7,9 @@ import '../models/assistant_chat.dart';
 import '../models/igris_goal.dart';
 import '../models/igris_mvp_stats.dart';
 import '../models/task.dart';
+import '../models/timeline_block.dart';
 
-const _apiUnset = Object();
+const _unset = Object();
 
 class ApiService {
   ApiService({http.Client? client, String? baseUrl})
@@ -17,27 +18,28 @@ class ApiService {
 
   final http.Client _client;
   final String _baseUrl;
+  static const _configuredBaseUrl =
+      String.fromEnvironment('API_BASE_URL', defaultValue: '');
 
   static String _resolveBaseUrl() {
+    if (_configuredBaseUrl.isNotEmpty) {
+      return _configuredBaseUrl;
+    }
     if (kIsWeb) {
-      return 'http://127.0.0.1:8000';
+      return 'http://127.0.0.1:8000/api/v1';
     }
 
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
-        return 'http://10.0.2.2:8000';
+        return 'http://10.0.2.2:8000/api/v1';
       default:
-        return 'http://127.0.0.1:8000';
+        return 'http://127.0.0.1:8000/api/v1';
     }
   }
 
   Future<List<Task>> getTasks() async {
-    final uri = Uri.parse('$_baseUrl/tasks');
-    debugPrint('GET $uri');
-    final response = await _client.get(uri);
-    debugPrint('RESPONSE ${response.statusCode}: ${response.body}');
+    final response = await _client.get(Uri.parse('$_baseUrl/tasks'));
     _throwIfFailed(response, 'Failed to fetch tasks');
-
     final payload = jsonDecode(response.body) as List<dynamic>;
     return payload
         .map((item) => Task.fromJson(item as Map<String, dynamic>))
@@ -45,16 +47,31 @@ class ApiService {
   }
 
   Future<List<IgrisGoal>> getGoals() async {
-    final uri = Uri.parse('$_baseUrl/goals');
-    debugPrint('GET $uri');
-    final response = await _client.get(uri);
-    debugPrint('RESPONSE ${response.statusCode}: ${response.body}');
+    final response = await _client.get(Uri.parse('$_baseUrl/goals'));
     _throwIfFailed(response, 'Failed to fetch goals');
-
     final payload = jsonDecode(response.body) as List<dynamic>;
     return payload
         .map((item) => IgrisGoal.fromJson(item as Map<String, dynamic>))
         .toList();
+  }
+
+  Future<List<TimelineBlock>> getTimelineToday() async {
+    final response = await _client.get(Uri.parse('$_baseUrl/timeline/today'));
+    _throwIfFailed(response, 'Failed to fetch today timeline');
+    final payload = jsonDecode(response.body) as Map<String, dynamic>;
+    final blocks = payload['blocks'] as List<dynamic>? ?? const [];
+    return blocks
+        .map((item) => TimelineBlock.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> rebuildSchedule({int horizonDays = 3}) async {
+    final response = await _client.post(
+      Uri.parse('$_baseUrl/reschedule'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'horizon_days': horizonDays}),
+    );
+    _throwIfFailed(response, 'Failed to rebuild schedule');
   }
 
   Future<Task> createTask({
@@ -62,32 +79,19 @@ class ApiService {
     required int duration,
     required int priority,
     required String goalId,
-    DateTime? scheduledTime,
-    int actualTimeSpent = 0,
-    String status = 'pending',
-    bool notificationEnabled = true,
-    bool alarmEnabled = false,
+    DateTime? deadline,
   }) async {
-    final uri = Uri.parse('$_baseUrl/tasks');
-    final body = {
-      'title': title,
-      'duration': duration,
-      'actual_time_spent': actualTimeSpent,
-      'priority': priority,
-      'goal_id': goalId,
-      'status': status,
-      'scheduled_time': scheduledTime?.toIso8601String(),
-      'notification_enabled': notificationEnabled,
-      'alarm_enabled': alarmEnabled,
-    };
-    debugPrint('POST $uri');
-    debugPrint('BODY ${jsonEncode(body)}');
     final response = await _client.post(
-      uri,
+      Uri.parse('$_baseUrl/tasks'),
       headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(body),
+      body: jsonEncode({
+        'title': title,
+        'duration': duration,
+        'priority': priority,
+        'goal_id': goalId,
+        'deadline': deadline?.toIso8601String(),
+      }),
     );
-    debugPrint('RESPONSE ${response.statusCode}: ${response.body}');
     _throwIfFailed(response, 'Failed to create task');
     return Task.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
   }
@@ -96,130 +100,134 @@ class ApiService {
     required String id,
     String? title,
     int? duration,
-    int? actualTimeSpent,
     int? priority,
     String? goalId,
     String? status,
-    Object? scheduledTime = _apiUnset,
-    bool? notificationEnabled,
+    Object? deadline = _unset,
     bool? alarmEnabled,
+    Object? todayOrder = _unset,
+    Object? queueOrder = _unset,
   }) async {
-    final uri = Uri.parse('$_baseUrl/tasks/$id');
     final body = <String, dynamic>{};
     if (title != null) body['title'] = title;
     if (duration != null) body['duration'] = duration;
-    if (actualTimeSpent != null) body['actual_time_spent'] = actualTimeSpent;
     if (priority != null) body['priority'] = priority;
     if (goalId != null) body['goal_id'] = goalId;
     if (status != null) body['status'] = status;
-    if (!identical(scheduledTime, _apiUnset)) {
-      body['scheduled_time'] = (scheduledTime as DateTime?)?.toIso8601String();
-    }
-    if (notificationEnabled != null) {
-      body['notification_enabled'] = notificationEnabled;
+    if (!identical(deadline, _unset)) {
+      body['deadline'] = (deadline as DateTime?)?.toIso8601String();
     }
     if (alarmEnabled != null) body['alarm_enabled'] = alarmEnabled;
+    if (!identical(todayOrder, _unset)) {
+      body['today_order'] = todayOrder;
+    }
+    if (!identical(queueOrder, _unset)) {
+      body['queue_order'] = queueOrder;
+    }
 
-    debugPrint('PUT $uri');
-    debugPrint('BODY ${jsonEncode(body)}');
     final response = await _client.put(
-      uri,
+      Uri.parse('$_baseUrl/tasks/$id'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode(body),
     );
-    debugPrint('RESPONSE ${response.statusCode}: ${response.body}');
     _throwIfFailed(response, 'Failed to update task');
     return Task.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
   }
 
+  Future<List<Task>> reorderTasks(List<Map<String, dynamic>> tasks) async {
+    final response = await _client.post(
+      Uri.parse('$_baseUrl/tasks/reorder'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'tasks': tasks}),
+    );
+    _throwIfFailed(response, 'Failed to reorder tasks');
+    final payload = jsonDecode(response.body) as List<dynamic>;
+    return payload
+        .map((item) => Task.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
   Future<void> deleteTask(String id) async {
-    final uri = Uri.parse('$_baseUrl/tasks/$id');
-    debugPrint('DELETE $uri');
-    final response = await _client.delete(uri);
-    debugPrint('RESPONSE ${response.statusCode}: ${response.body}');
+    final response = await _client.delete(Uri.parse('$_baseUrl/tasks/$id'));
     _throwIfFailed(response, 'Failed to delete task');
   }
 
   Future<void> completeTask(String id) async {
-    await _patchWithoutBody('/tasks/$id/complete', 'Failed to complete task');
+    await updateTask(id: id, status: 'COMPLETED');
   }
 
-  Future<void> skipTask(String id) async {
-    await _patchWithoutBody('/tasks/$id/skip', 'Failed to skip task');
-  }
-
-  Future<void> toggleNotification(String id) async {
-    await _patchWithoutBody(
-      '/tasks/$id/toggle-notification',
-      'Failed to toggle notification',
+  Future<void> skipTask(String id, {int? queueOrder}) async {
+    await updateTask(
+      id: id,
+      status: 'SKIPPED',
+      queueOrder: queueOrder,
     );
-  }
-
-  Future<void> toggleAlarm(String id) async {
-    await _patchWithoutBody(
-        '/tasks/$id/toggle-alarm', 'Failed to toggle alarm');
   }
 
   Future<IgrisGoal> createGoal({
     required String name,
     required int priority,
   }) async {
-    final uri = Uri.parse('$_baseUrl/goals');
-    final body = {
-      'name': name,
-      'priority': priority,
-    };
-    debugPrint('POST $uri');
-    debugPrint('BODY ${jsonEncode(body)}');
     final response = await _client.post(
-      uri,
+      Uri.parse('$_baseUrl/goals'),
       headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(body),
+      body: jsonEncode({
+        'name': name,
+        'priority': priority,
+      }),
     );
-    debugPrint('RESPONSE ${response.statusCode}: ${response.body}');
     _throwIfFailed(response, 'Failed to create goal');
     return IgrisGoal.fromJson(
-        jsonDecode(response.body) as Map<String, dynamic>);
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
   }
 
   Future<IgrisMvpStats> getMvpStats() async {
-    final uri = Uri.parse('$_baseUrl/stats/mvp');
-    debugPrint('POST $uri');
     final response = await _client.post(
-      uri,
+      Uri.parse('$_baseUrl/stats/mvp'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode(const <String, dynamic>{}),
     );
-    debugPrint('RESPONSE ${response.statusCode}: ${response.body}');
     _throwIfFailed(response, 'Failed to fetch stats');
     return IgrisMvpStats.fromJson(
       jsonDecode(response.body) as Map<String, dynamic>,
     );
   }
 
-  Future<AssistantChatResponse> sendAssistantMessage(String message) async {
-    final uri = Uri.parse('$_baseUrl/assistant/chat');
-    final body = {'message': message};
-    debugPrint('POST $uri');
-    debugPrint('BODY ${jsonEncode(body)}');
+  Future<void> startPomodoro(
+    String id, {
+    bool isBreak = false,
+  }) async {
     final response = await _client.post(
-      uri,
+      Uri.parse('$_baseUrl/tasks/$id/start'),
       headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(body),
+      body: jsonEncode({'is_break': isBreak}),
     );
-    debugPrint('RESPONSE ${response.statusCode}: ${response.body}');
+    _throwIfFailed(response, 'Failed to start pomodoro');
+  }
+
+  Future<void> stopPomodoro(
+    String id, {
+    DateTime? endedAt,
+  }) async {
+    final response = await _client.post(
+      Uri.parse('$_baseUrl/tasks/$id/stop'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'ended_at': endedAt?.toIso8601String()}),
+    );
+    _throwIfFailed(response, 'Failed to stop pomodoro');
+  }
+
+  Future<AssistantChatResponse> sendAssistantMessage(String message) async {
+    final response = await _client.post(
+      Uri.parse('$_baseUrl/assistant/chat'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'message': message}),
+    );
     _throwIfFailed(response, 'Failed to send assistant message');
     return AssistantChatResponse.fromJson(
       jsonDecode(response.body) as Map<String, dynamic>,
     );
-  }
-
-  Future<void> _patchWithoutBody(String path, String message) async {
-    final uri = Uri.parse('$_baseUrl$path');
-    debugPrint('PATCH $uri');
-    final response = await _client.patch(uri);
-    debugPrint('RESPONSE ${response.statusCode}: ${response.body}');
-    _throwIfFailed(response, message);
   }
 
   void _throwIfFailed(http.Response response, String fallbackMessage) {

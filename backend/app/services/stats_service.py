@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
+from app.repositories.goal_repository import GoalRepository
+from app.repositories.task_repository import TaskRepository
 from app.schemas.stats import (
     GoalAlignmentItem,
     MvpExecution,
@@ -16,16 +18,20 @@ from app.schemas.stats import (
     MvpTaskInput,
     MvpTrendPoint,
 )
-from app.storage.memory_store import MemoryStore
 
 
 class StatsService:
-    def __init__(self, store: MemoryStore) -> None:
-        self.store = store
+    def __init__(
+        self,
+        task_repository: TaskRepository,
+        goal_repository: GoalRepository,
+    ) -> None:
+        self.task_repository = task_repository
+        self.goal_repository = goal_repository
 
-    def build_mvp_stats(self, payload: MvpStatsRequest) -> MvpStatsResponse:
-        tasks = payload.tasks or self._tasks_from_store()
-        goals = payload.goals or self._goals_from_store()
+    async def build_mvp_stats(self, payload: MvpStatsRequest) -> MvpStatsResponse:
+        tasks = payload.tasks or await self._tasks_from_db()
+        goals = payload.goals or await self._goals_from_db()
 
         tasks_planned = len(tasks)
         tasks_completed = sum(1 for task in tasks if task.status == "completed")
@@ -61,7 +67,7 @@ class StatsService:
         high_value_time = sum(
             task.actual_time_spent
             for task in tasks
-            if task.priority >= 4 and task.actual_time_spent > 0
+            if task.priority <= 2 and task.actual_time_spent > 0
         )
         high_value_work_ratio = round((high_value_time / total_time) * 100, 2) if total_time else 0.0
 
@@ -119,13 +125,11 @@ class StatsService:
         if current_week_completed > last_week_completed:
             insights.append("You are improving compared to last week")
         if high_value_work_ratio < 50 and total_time > 0:
-            insights.append("You are spending too much time on low-value work")
+            insights.append("Too much effort is landing on lower-value work")
         if focus_time >= 180:
-            insights.append("Your focus time is strong")
+            insights.append("Your deep-focus time is strong")
         if not insights:
-            insights.append("Your execution is steady. Keep going")
-
-        trend = self._build_weekly_trend(tasks, now)
+            insights.append("Execution is steady. Keep going")
 
         return MvpStatsResponse(
             summary=MvpSummary(
@@ -156,14 +160,10 @@ class StatsService:
                 last_week_completed=last_week_completed,
             ),
             insights=insights[:3],
-            trend=trend,
+            trend=self._build_weekly_trend(tasks, now),
         )
 
-    def _build_weekly_trend(
-        self,
-        tasks: list[MvpTaskInput],
-        now: datetime,
-    ) -> list[MvpTrendPoint]:
+    def _build_weekly_trend(self, tasks: list[MvpTaskInput], now: datetime) -> list[MvpTrendPoint]:
         points: list[MvpTrendPoint] = []
         for offset in range(6, -1, -1):
             day = (now - timedelta(days=offset)).date()
@@ -192,26 +192,35 @@ class StatsService:
             points.append(MvpTrendPoint(label=day.strftime("%a"), value=round(daily_score, 2)))
         return points
 
-    def _tasks_from_store(self) -> list[MvpTaskInput]:
-        deep_work_titles = {"quant revision", "founder deep work", "deep work", "study session"}
+    async def _tasks_from_db(self) -> list[MvpTaskInput]:
+        tasks = await self.task_repository.list_all()
         return [
             MvpTaskInput(
-                id=task.id,
+                id=str(task.id),
                 title=task.title,
                 duration=task.duration,
-                actual_time_spent=task.actual_time_spent,
-                priority=task.priority,
-                goal_id=task.goal_id,
-                status=task.status,
+                actual_time_spent=self._time_spent(task),
+                priority=int(task.priority),
+                goal_id=str(task.goal_id) if task.goal_id is not None else "unassigned",
+                status=task.status.value.lower(),
                 created_at=task.created_at,
                 completed_at=task.completed_at,
-                is_deep_work=task.title.lower() in deep_work_titles or task.priority >= 4,
+                is_deep_work=int(task.priority) <= 2 or task.energy_level.value == "HIGH",
             )
-            for task in self.store.tasks.values()
+            for task in tasks
         ]
 
-    def _goals_from_store(self) -> list[MvpGoalInput]:
+    async def _goals_from_db(self) -> list[MvpGoalInput]:
+        goals = await self.goal_repository.list_all()
         return [
-            MvpGoalInput(id=goal.id, name=goal.name, priority=goal.priority)
-            for goal in self.store.goals.values()
+            MvpGoalInput(id=str(goal.id), name=goal.name, priority=goal.priority)
+            for goal in goals
         ]
+
+    def _time_spent(self, task) -> int:
+        tracked = sum(session.duration_minutes for session in task.pomodoro_sessions if not session.is_break)
+        if tracked > 0:
+            return tracked
+        if task.completed_at is not None:
+            return task.duration
+        return 0

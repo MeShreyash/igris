@@ -1,41 +1,55 @@
-from fastapi import APIRouter, Depends, status
+from __future__ import annotations
 
-from app.api.deps import get_store
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_db_session, get_goal_service
 from app.schemas.goal import GoalCreate, GoalRead, GoalUpdate
 from app.services.goal_service import GoalService
-from app.storage.memory_store import MemoryStore
 
 router = APIRouter()
 
 
 @router.get("", response_model=list[GoalRead])
-def list_goals(store: MemoryStore = Depends(get_store)) -> list[GoalRead]:
-    goals = GoalService(store).list_goals()
+async def list_goals(
+    session: AsyncSession = Depends(get_db_session),
+) -> list[GoalRead]:
+    service = get_goal_service(session)
+    goals = await service.list_goals()
     return [GoalRead.model_validate(goal) for goal in goals]
 
 
 @router.post("", response_model=GoalRead, status_code=status.HTTP_201_CREATED)
-def create_goal(
+async def create_goal(
     payload: GoalCreate,
-    store: MemoryStore = Depends(get_store),
+    session: AsyncSession = Depends(get_db_session),
 ) -> GoalRead:
-    goal = GoalService(store).create_goal(payload)
+    service = get_goal_service(session)
+    goal = await service.create_goal(payload)
+    await session.commit()
     return GoalRead.model_validate(goal)
 
 
 @router.put("/{goal_id}", response_model=GoalRead)
-def update_goal(
-    goal_id: str,
+async def update_goal(
+    goal_id: UUID,
     payload: GoalUpdate,
-    store: MemoryStore = Depends(get_store),
+    session: AsyncSession = Depends(get_db_session),
 ) -> GoalRead:
-    goal = GoalService(store).update_goal(goal_id, payload)
+    service = get_goal_service(session)
+    goal = await service.update_goal(goal_id, payload)
+    await session.commit()
     return GoalRead.model_validate(goal)
 
 
 @router.delete("/{goal_id}")
-def delete_goal(
-    goal_id: str,
-    store: MemoryStore = Depends(get_store),
+async def delete_goal(
+    goal_id: UUID,
+    session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, str]:
-    return GoalService(store).delete_goal(goal_id)
+    service = get_goal_service(session)
+    response = await service.delete_goal(goal_id)
+    await session.commit()
+    return response

@@ -235,10 +235,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     try {
       final response = await _apiService.sendAssistantMessage(text);
       if (!mounted) return;
-      context.read<IgrisAppState>().syncRemoteSnapshot(
-            tasks: response.tasks,
-            goals: response.goals,
-          );
+      await context.read<IgrisAppState>().refreshRemoteTasks();
       setState(() {
         _messages.add(
           _ChatMessage(

@@ -1,16 +1,36 @@
+from __future__ import annotations
+
 import enum
 
 
+class TaskPriority(enum.IntEnum):
+    VERY_HIGH = 1
+    HIGH = 2
+    MEDIUM = 3
+    LOW = 4
+    VERY_LOW = 5
+
+
+class EnergyLevel(str, enum.Enum):
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW = "LOW"
+
+
 class TaskStatus(str, enum.Enum):
-    pending = "pending"
-    in_progress = "in_progress"
-    completed = "completed"
-    skipped = "skipped"
-    partial = "partial"
+    PENDING = "PENDING"
+    IN_PROGRESS = "IN_PROGRESS"
+    COMPLETED = "COMPLETED"
+    SKIPPED = "SKIPPED"
 
 
-class TaskType(str, enum.Enum):
-    deep_work = "deep_work"
-    light_work = "light_work"
-    admin = "admin"
+class ProgressState(str, enum.Enum):
+    GREEN = "GREEN"
+    YELLOW = "YELLOW"
+    RED = "RED"
 
+
+class TimeBlockKind(str, enum.Enum):
+    TASK = "TASK"
+    BUFFER = "BUFFER"
+    FREE = "FREE"

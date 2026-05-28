@@ -62,7 +62,7 @@ class _AddTaskModalState extends State<AddTaskModal> {
   late final TextEditingController _durationController;
   late int _priority;
   late String _goalId;
-  DateTime? _scheduledTime;
+  DateTime? _deadline;
   bool _isSaving = false;
 
   bool get _isEditing => widget.task != null;
@@ -76,7 +76,7 @@ class _AddTaskModalState extends State<AddTaskModal> {
     );
     _priority = widget.task?.priority ?? 3;
     _goalId = widget.task?.goalId ?? widget.goals.first.id;
-    _scheduledTime = widget.task?.scheduledTime;
+    _deadline = widget.task?.deadline;
   }
 
   @override
@@ -185,10 +185,10 @@ class _AddTaskModalState extends State<AddTaskModal> {
                     ),
                     const SizedBox(height: 14),
                     EditableField(
-                      label: 'Scheduled Time',
+                      label: 'Deadline',
                       child: InkWell(
                         borderRadius: BorderRadius.circular(14),
-                        onTap: _pickScheduledTime,
+                        onTap: _pickDeadline,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 14,
@@ -204,22 +204,22 @@ class _AddTaskModalState extends State<AddTaskModal> {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  _scheduledTime == null
-                                      ? 'Unscheduled'
+                                  _deadline == null
+                                      ? 'No deadline'
                                       : DateFormat('dd MMM, hh:mm a')
-                                          .format(_scheduledTime!.toLocal()),
+                                          .format(_deadline!.toLocal()),
                                 ),
                               ),
-                              if (_scheduledTime != null)
+                              if (_deadline != null)
                                 IconButton(
                                   onPressed: () =>
-                                      setState(() => _scheduledTime = null),
+                                      setState(() => _deadline = null),
                                   icon: const Icon(
                                     Icons.close_rounded,
                                     size: 18,
                                     color: AppTheme.textMuted,
                                   ),
-                                  tooltip: 'Clear schedule',
+                                  tooltip: 'Clear deadline',
                                 ),
                             ],
                           ),
@@ -264,9 +264,9 @@ class _AddTaskModalState extends State<AddTaskModal> {
     );
   }
 
-  Future<void> _pickScheduledTime() async {
+  Future<void> _pickDeadline() async {
     final now = DateTime.now();
-    final initial = _scheduledTime ?? now;
+    final initial = _deadline ?? now;
 
     final pickedDate = await showDatePicker(
       context: context,
@@ -309,7 +309,7 @@ class _AddTaskModalState extends State<AddTaskModal> {
     if (pickedTime == null) return;
 
     setState(() {
-      _scheduledTime = DateTime(
+      _deadline = DateTime(
         pickedDate.year,
         pickedDate.month,
         pickedDate.day,
@@ -337,7 +337,7 @@ class _AddTaskModalState extends State<AddTaskModal> {
           duration: duration,
           priority: _priority,
           goalId: _goalId,
-          scheduledTime: _scheduledTime,
+          deadline: _deadline,
         );
       } else {
         await state.createRemoteTask(
@@ -345,7 +345,7 @@ class _AddTaskModalState extends State<AddTaskModal> {
           duration: duration,
           priority: _priority,
           goalId: _goalId,
-          scheduledTime: _scheduledTime,
+          deadline: _deadline,
         );
       }
 
