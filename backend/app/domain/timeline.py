@@ -22,6 +22,8 @@ class TimeBlock(BaseModel):
     task_id: UUID | None = None
     kind: TimeBlockKind = TimeBlockKind.TASK
     source: str = "scheduler"
+    auto_generated: bool = True
+    locked: bool = False
 
 
 class DaySchedule(BaseModel):

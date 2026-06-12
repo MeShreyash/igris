@@ -97,6 +97,9 @@ class _FakeTimelineService:
         self.repository = repository
 
     async def get_day_schedule(self, target_date) -> DayScheduleRead:
+        return await self.get_persisted_day_schedule(target_date)
+
+    async def get_persisted_day_schedule(self, target_date) -> DayScheduleRead:
         blocks = await self.repository.list_for_date(target_date)
         return DayScheduleRead(
             date=target_date,
@@ -113,6 +116,9 @@ class _FakeTimelineService:
                 for block in sorted(blocks, key=lambda item: item.start_time)
             ],
         )
+
+    async def cache_schedules(self, schedules: list[DayScheduleRead]) -> None:
+        return None
 
 
 class _FakeRedisManager:
@@ -198,3 +204,54 @@ def test_reschedule_service_preserves_past_generated_blocks() -> None:
     assert past_block.id in repository.preserved_ids
     assert response.schedules
     assert any(block.task_id == task.id for block in repository.created_blocks)
+
+
+def test_reschedule_service_clears_today_order_for_unscheduled_tasks() -> None:
+    now = datetime.now(timezone.utc).replace(hour=8, minute=0, second=0, microsecond=0)
+    today = now.date()
+    pinned_task = _task(now)
+    pinned_task.today_order = 0
+    pinned_task.queue_order = None
+    queue_task = _task(now + timedelta(minutes=5))
+    queue_task.today_order = None
+    queue_task.queue_order = 0
+    locked_block = TimeBlock(
+        id=uuid4(),
+        task_id=None,
+        start_time=now.replace(hour=7, minute=0),
+        end_time=now.replace(hour=22, minute=0),
+        kind=TimeBlockKind.BUFFER,
+        auto_generated=False,
+        locked=True,
+    )
+    repository = _FakeTimeBlockRepository(
+        current_blocks=[],
+        locked_blocks=[locked_block],
+    )
+    service = RescheduleService(
+        task_repository=_FakeTaskRepository([pinned_task, queue_task]),
+        time_block_repository=repository,
+        adaptive_runtime=_runtime(),
+        timeline_service=_FakeTimelineService(repository),
+        redis_manager=_FakeRedisManager(),
+        redis_keys=_FakeRedisKeys(),
+    )
+
+    original_hub = reschedule_module.timeline_hub
+
+    class _Hub:
+        async def broadcast(self, payload) -> None:
+            return None
+
+    reschedule_module.timeline_hub = _Hub()
+    try:
+        response = asyncio.run(service.reschedule(target_date=today, horizon_days=1))
+    finally:
+        reschedule_module.timeline_hub = original_hub
+
+    assert response.schedules
+    assert not any(block.task_id == pinned_task.id for block in repository.created_blocks)
+    assert pinned_task.today_order is None
+    assert pinned_task.queue_order == 0
+    assert queue_task.today_order is None
+    assert queue_task.queue_order == 1

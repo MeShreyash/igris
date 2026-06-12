@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.core.config import settings
 from app.models.base import Base
+from app.models.enums import TaskStatus
 
 
 engine = create_async_engine(
@@ -33,6 +34,40 @@ async def init_db() -> None:
 
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
+        await _sync_postgres_enums(connection)
+
+
+async def _sync_postgres_enums(connection) -> None:
+    status_values = ", ".join(f"'{status.value}'" for status in TaskStatus)
+    await connection.execute(
+        text(
+            f"""
+            DO $$
+            DECLARE
+                enum_value text;
+            BEGIN
+                IF EXISTS (
+                    SELECT 1
+                    FROM pg_type
+                    WHERE typname = 'task_status'
+                ) THEN
+                    FOREACH enum_value IN ARRAY ARRAY[{status_values}]
+                    LOOP
+                        BEGIN
+                            EXECUTE format(
+                                'ALTER TYPE task_status ADD VALUE IF NOT EXISTS %L',
+                                enum_value
+                            );
+                        EXCEPTION
+                            WHEN duplicate_object THEN NULL;
+                        END;
+                    END LOOP;
+                END IF;
+            END
+            $$;
+            """
+        )
+    )
 
 
 async def check_db_connection() -> bool:

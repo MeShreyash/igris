@@ -3,7 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import Field, ValidationInfo, field_validator, model_validator
+from pydantic import AliasChoices, Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -11,10 +11,16 @@ class Settings(BaseSettings):
     app_name: str = Field(default="Igris API", alias="APP_NAME")
     app_env: Literal["development", "staging", "production", "test"] = Field(
         default="development",
-        alias="APP_ENV",
+        validation_alias=AliasChoices("ENVIRONMENT", "APP_ENV"),
+        serialization_alias="ENVIRONMENT",
     )
     debug: bool = Field(default=True, alias="DEBUG")
-    api_v1_prefix: str = Field(default="/api/v1", alias="API_V1_PREFIX")
+    api_v1_prefix: str = Field(
+        default="/api/v1",
+        validation_alias=AliasChoices("API_VERSION", "API_V1_PREFIX"),
+        serialization_alias="API_VERSION",
+    )
+    api_version: str = Field(default="0.2.0", alias="APP_VERSION")
     database_url: str = Field(
         default="postgresql+asyncpg://igris:igris@localhost:5432/igris",
         alias="DATABASE_URL",
@@ -39,7 +45,11 @@ class Settings(BaseSettings):
     notification_stream: str = Field(default="igris:queue:notification", alias="NOTIFICATION_STREAM")
     stats_stream: str = Field(default="igris:queue:stats", alias="STATS_STREAM")
     assistant_stream: str = Field(default="igris:queue:assistant", alias="ASSISTANT_STREAM")
-    cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list, alias="CORS_ORIGINS")
+    cors_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("ALLOWED_ORIGINS", "CORS_ORIGINS"),
+        serialization_alias="ALLOWED_ORIGINS",
+    )
     default_sleep_start: str = Field(default="23:00", alias="DEFAULT_SLEEP_START")
     default_sleep_end: str = Field(default="07:00", alias="DEFAULT_SLEEP_END")
     default_job_start: str = Field(default="09:00", alias="DEFAULT_JOB_START")
@@ -167,12 +177,28 @@ class Settings(BaseSettings):
     def normalize_log_level(cls, value: str) -> str:
         return value.upper().strip()
 
+    @field_validator("api_v1_prefix", mode="before")
+    @classmethod
+    def normalize_api_prefix(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            return "/api/v1"
+        if normalized.startswith("/"):
+            return normalized
+        if normalized.startswith("v"):
+            return f"/api/{normalized}"
+        return f"/{normalized}"
+
     @model_validator(mode="after")
     def validate_runtime_configuration(self) -> "Settings":
         if self.app_env == "production" and self.secret_key == "change-me-in-production":
             raise ValueError("SECRET_KEY must be set in production")
         if self.app_env == "production" and not self.cors_origins:
             raise ValueError("CORS_ORIGINS must be configured in production")
+        if self.app_env == "production" and self.debug:
+            raise ValueError("DEBUG must be false in production")
+        if self.app_env == "production" and "*" in self.cors_origins:
+            raise ValueError("Wildcard CORS origins are not allowed in production")
         if self.request_timeout_seconds < 5:
             raise ValueError("REQUEST_TIMEOUT_SECONDS must be at least 5")
         if self.scheduler_timeout_seconds < 5:

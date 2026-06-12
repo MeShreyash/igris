@@ -21,6 +21,11 @@ _WORD_PATTERN = re.compile(r"[a-zA-Z]{4,}")
 
 
 class SqlAlchemySchedulingBridge:
+    @staticmethod
+    def _adaptive_priority(task: Task):
+        priority_value = int(task.priority)
+        return type(task.priority)(min(priority_value, 4))
+
     def build_context(
         self,
         *,
@@ -59,7 +64,7 @@ class SqlAlchemySchedulingBridge:
             title=task.title,
             description=task.notes,
             estimated_duration=max(task.duration, 15),
-            priority=task.priority,
+            priority=self._adaptive_priority(task),
             deadline=task.deadline,
             status=task.status,
             energy_level_required=task.energy_level,

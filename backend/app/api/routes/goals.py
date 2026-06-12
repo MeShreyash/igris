@@ -5,9 +5,14 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_db_session, get_goal_service
+from app.api.deps import get_db_session, get_goal_breakdown_service, get_goal_service
 from app.schemas.goal import GoalCreate, GoalRead, GoalUpdate
-from app.services.goal_service import GoalService
+from app.schemas.goal_breakdown import (
+    GoalBreakdownRequest,
+    GoalBreakdownResponse,
+    GoalMaterializeRequest,
+    GoalMaterializeResponse,
+)
 
 router = APIRouter()
 
@@ -53,3 +58,48 @@ async def delete_goal(
     response = await service.delete_goal(goal_id)
     await session.commit()
     return response
+
+
+@router.post("/{goal_id}/breakdown", response_model=GoalBreakdownResponse)
+async def preview_goal_breakdown(
+    goal_id: UUID,
+    payload: GoalBreakdownRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> GoalBreakdownResponse:
+    service = get_goal_breakdown_service(session)
+    goal, plan = await service.build_plan(
+        goal_id,
+        description=payload.description,
+        metadata=payload.metadata,
+    )
+    return GoalBreakdownResponse(
+        goal=GoalRead.model_validate(goal),
+        plan=plan,
+        objectives=plan.objectives,
+        milestones=plan.milestones,
+        suggested_tasks=plan.tasks,
+    )
+
+
+@router.post("/{goal_id}/breakdown/materialize", response_model=GoalMaterializeResponse)
+async def materialize_goal_breakdown(
+    goal_id: UUID,
+    payload: GoalMaterializeRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> GoalMaterializeResponse:
+    breakdown_service = get_goal_breakdown_service(session)
+    goal, plan, created_tasks = await breakdown_service.materialize_tasks(
+        goal_id,
+        description=payload.description,
+        metadata=payload.metadata,
+        limit=payload.limit,
+    )
+    await session.commit()
+    return GoalMaterializeResponse(
+        goal=GoalRead.model_validate(goal),
+        plan=plan,
+        objectives=plan.objectives,
+        milestones=plan.milestones,
+        suggested_tasks=plan.tasks,
+        created_tasks=created_tasks,
+    )

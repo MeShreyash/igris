@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import HTTPException, status
 
+from app.core.logging import get_logger
 from app.engines.progress_engine import ProgressEngine
 from app.engines.scoring_engine import ScoringEngine
 from app.models.enums import TaskStatus
@@ -13,6 +14,8 @@ from app.repositories.goal_repository import GoalRepository
 from app.repositories.pomodoro_repository import PomodoroRepository
 from app.repositories.task_repository import TaskRepository
 from app.schemas.task import TaskAnalytics, TaskCreate, TaskOrderPatch, TaskRead, TaskUpdate
+
+logger = get_logger(__name__)
 
 
 class TaskService:
@@ -37,7 +40,19 @@ class TaskService:
             task.queue_order = await self.task_repository.max_queue_order() + 1
         if task.status == TaskStatus.COMPLETED:
             task.completed_at = datetime.now(timezone.utc)
-        return await self.task_repository.create(task)
+        created = await self.task_repository.create(task)
+        logger.info(
+            "task_created",
+            extra={
+                "context": {
+                    "task_id": str(created.id),
+                    "goal_id": str(created.goal_id) if created.goal_id else None,
+                    "today_order": created.today_order,
+                    "queue_order": created.queue_order,
+                }
+            },
+        )
+        return created
 
     async def list_tasks(self) -> list[Task]:
         return await self.task_repository.list_all()
@@ -50,6 +65,9 @@ class TaskService:
 
     async def update_task(self, task_id: UUID, payload: TaskUpdate) -> Task:
         task = await self.get_task(task_id)
+        previous_status = task.status
+        previous_today_order = task.today_order
+        previous_queue_order = task.queue_order
         updates = payload.model_dump(exclude_unset=True)
         if "goal_id" in updates:
             await self._ensure_goal_exists(updates["goal_id"])
@@ -72,11 +90,31 @@ class TaskService:
                 active_session.end_time = datetime.now(timezone.utc)
         await self.task_repository.session.flush()
         await self.task_repository.session.refresh(task)
+        logger.info(
+            "task_updated",
+            extra={
+                "context": {
+                    "task_id": str(task.id),
+                    "status_from": previous_status.value,
+                    "status_to": task.status.value,
+                    "today_order_from": previous_today_order,
+                    "today_order_to": task.today_order,
+                    "queue_order_from": previous_queue_order,
+                    "queue_order_to": task.queue_order,
+                    "queue_to_today": previous_today_order is None and task.today_order is not None,
+                    "today_to_queue": previous_today_order is not None and task.today_order is None,
+                }
+            },
+        )
         return task
 
     async def delete_task(self, task_id: UUID) -> dict[str, str]:
         task = await self.get_task(task_id)
         await self.task_repository.delete(task)
+        logger.info(
+            "task_deleted",
+            extra={"context": {"task_id": str(task.id)}},
+        )
         return {"message": "Task deleted"}
 
     async def reorder_tasks(self, items: list[TaskOrderPatch]) -> list[Task]:
@@ -91,6 +129,15 @@ class TaskService:
         await self.task_repository.session.flush()
         for task in ordered:
             await self.task_repository.session.refresh(task)
+        logger.info(
+            "task_reordered",
+            extra={
+                "context": {
+                    "count": len(ordered),
+                    "task_ids": [str(task.id) for task in ordered],
+                }
+            },
+        )
         return ordered
 
     async def serialize_task(self, task: Task) -> TaskRead:

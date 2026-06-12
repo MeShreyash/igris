@@ -10,16 +10,23 @@ from app.redis.keys import RedisKeys
 
 class RedisTimelineRepository:
     def __init__(self, redis_manager: RedisManager, keys: RedisKeys) -> None:
-        self.redis = redis_manager.client
+        self.redis_manager = redis_manager
         self.keys = keys
 
     async def get_schedule(self, user_id: UUID, date: str) -> DaySchedule | None:
-        revision_raw = await self.redis.get(self.keys.schedule_revision(user_id, date))
-        block_ids = await self.redis.zrange(self.keys.timeline(user_id, date), 0, -1)
+        return await self.redis_manager.execute(
+            lambda _: self._get_schedule(user_id, date),
+            operation="timeline_get",
+        )
+
+    async def _get_schedule(self, user_id: UUID, date: str) -> DaySchedule | None:
+        redis = self.redis_manager.client
+        revision_raw = await redis.get(self.keys.schedule_revision(user_id, date))
+        block_ids = await redis.zrange(self.keys.timeline(user_id, date), 0, -1)
         if not block_ids and revision_raw is None:
             return None
 
-        async with self.redis.pipeline(transaction=False) as pipe:
+        async with redis.pipeline(transaction=False) as pipe:
             for block_id in block_ids:
                 await pipe.hget(self.keys.timeline_blocks(user_id, date), block_id)
             raw_blocks = await pipe.execute()
@@ -34,12 +41,18 @@ class RedisTimelineRepository:
         )
 
     async def replace_schedule(self, schedule: DaySchedule) -> DaySchedule:
+        return await self.redis_manager.execute(
+            lambda _: self._replace_schedule(schedule),
+            operation="timeline_replace",
+        )
+
+    async def _replace_schedule(self, schedule: DaySchedule) -> DaySchedule:
+        redis = self.redis_manager.client
         timeline_key = self.keys.timeline(schedule.user_id, schedule.date)
         blocks_key = self.keys.timeline_blocks(schedule.user_id, schedule.date)
         revision_key = self.keys.schedule_revision(schedule.user_id, schedule.date)
 
-        revision = await self.redis.incr(revision_key)
-        async with self.redis.pipeline(transaction=True) as pipe:
+        async with redis.pipeline(transaction=True) as pipe:
             await pipe.delete(timeline_key)
             await pipe.delete(blocks_key)
             if schedule.blocks:
@@ -54,8 +67,9 @@ class RedisTimelineRepository:
                         for block in schedule.blocks
                     },
                 )
-            await pipe.execute()
+            await pipe.incr(revision_key)
+            results = await pipe.execute()
 
-        schedule.revision = revision
+        schedule.revision = int(results[-1])
         schedule.generated_at = datetime.now(timezone.utc)
         return schedule

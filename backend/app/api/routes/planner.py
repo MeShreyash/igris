@@ -22,6 +22,7 @@ async def reschedule(
     response = await service.reschedule(
         target_date=payload.target_date,
         horizon_days=payload.horizon_days,
+        trigger="manual_reschedule",
     )
     await session.commit()
     return response

@@ -19,6 +19,7 @@ from app.scheduler.workload_analyzer import WorkloadAnalyzer
 class RuntimeScheduleResult:
     generated_blocks: list[TimeBlock]
     overflow_count: int
+    overflow_task_ids: list[UUID]
 
 
 class AdaptiveScheduleRuntime:
@@ -51,17 +52,20 @@ class AdaptiveScheduleRuntime:
     ) -> RuntimeScheduleResult:
         reference = now or datetime.now(timezone.utc)
         if not tasks:
-            return RuntimeScheduleResult(generated_blocks=[], overflow_count=0)
+            return RuntimeScheduleResult(generated_blocks=[], overflow_count=0, overflow_task_ids=[])
         adaptive_tasks = [
             self.bridge.to_adaptive_task(task)
             for task in tasks
-            if task.status.name != "COMPLETED"
+            if task.status.name not in {"COMPLETED", "SKIPPED"} and task.duration > 0
         ]
+        if not adaptive_tasks:
+            return RuntimeScheduleResult(generated_blocks=[], overflow_count=0, overflow_task_ids=[])
         task_lookup = {task.id: task for task in adaptive_tasks}
         fixed_lookup = self._fixed_events_by_day(locked_blocks, preserved_blocks)
         profile = self.bridge.build_profile(tasks)
         generated_scheduled_blocks: list[ScheduledBlock] = []
         overflow_count = 0
+        overflow_task_ids: list[UUID] = []
         remaining_tasks = adaptive_tasks
 
         for offset in range(horizon_days):
@@ -72,7 +76,11 @@ class AdaptiveScheduleRuntime:
             pinned_tasks = []
             backlog_tasks = []
             for task in remaining_tasks:
-                if offset == 0 and task_lookup[task.id].scheduling_metadata.source == "today_pin":
+                original_task = task_lookup[task.id]
+                if offset == 0 and (
+                    original_task.scheduling_metadata.source == "today_pin"
+                    or original_task.status.name == "IN_PROGRESS"
+                ):
                     pinned_tasks.append(task)
                 else:
                     backlog_tasks.append(task)
@@ -80,7 +88,20 @@ class AdaptiveScheduleRuntime:
             pinned_blocks, pinned_overflow, pinned_residual = self._schedule_explicit_tasks(
                 tasks=sorted(
                     pinned_tasks,
-                    key=lambda item: next((model.today_order or 0) for model in tasks if model.id == item.id),
+                    key=lambda item: (
+                        0 if item.status.name == "IN_PROGRESS" else 1,
+                        next(
+                            (
+                                model.today_order
+                                for model in tasks
+                                if model.id == item.id and model.today_order is not None
+                            ),
+                            10_000,
+                        ),
+                        int(item.priority),
+                        item.created_at,
+                        str(item.id),
+                    ),
                 ),
                 profile=profile,
                 fixed_events=day_fixed_events,
@@ -88,6 +109,7 @@ class AdaptiveScheduleRuntime:
             )
             generated_scheduled_blocks.extend(pinned_blocks)
             overflow_count += pinned_overflow
+            overflow_task_ids.extend(task.id for task in pinned_residual)
 
             if pinned_blocks:
                 day_fixed_events.extend(self._scheduled_blocks_to_fixed_events(pinned_blocks))
@@ -101,6 +123,7 @@ class AdaptiveScheduleRuntime:
             day_result = self.orchestrator.build_timeline(context=day_context)
             generated_scheduled_blocks.extend(day_result.scheduled_blocks)
             overflow_count += len(day_result.overflow_items)
+            overflow_task_ids.extend(item.task.id for item in day_result.overflow_items)
 
             consumed_ids = {block.task_id for block in day_result.scheduled_blocks if block.task_id is not None}
             consumed_ids.update(block.task_id for block in pinned_blocks if block.task_id is not None)
@@ -123,6 +146,7 @@ class AdaptiveScheduleRuntime:
         return RuntimeScheduleResult(
             generated_blocks=generated_blocks,
             overflow_count=overflow_count,
+            overflow_task_ids=list(dict.fromkeys(overflow_task_ids)),
         )
 
     def _schedule_explicit_tasks(

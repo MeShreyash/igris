@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.goal_breakdown.models import AdaptiveTask, GoalInput, PlanningMetadata
+from app.goal_breakdown.models import PlanningMetadata
 
 
 class ProgressiveDifficultyEngine:

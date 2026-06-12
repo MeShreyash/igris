@@ -8,6 +8,7 @@ from apscheduler.triggers.cron import CronTrigger
 
 from app.api.errors import register_exception_handlers
 from app.api.middleware import register_http_middleware
+from app.api.responses import success_response
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging, get_logger
@@ -28,6 +29,7 @@ from app.scheduler.workload_analyzer import WorkloadAnalyzer
 from app.services.reschedule_service import RescheduleService
 from app.repositories.task_repository import TaskRepository
 from app.repositories.time_block_repository import TimeBlockRepository
+from app.repositories.timeline_repository import RedisTimelineRepository
 from app.services.realtime_service import timeline_hub
 from app.services.timeline_service import TimelineService
 
@@ -62,11 +64,14 @@ async def _daily_refresh() -> None:
                 placement_engine=task_placement_engine,
                 time_block_manager=TimeBlockManager(),
             ),
-            timeline_service=TimelineService(TimeBlockRepository(session)),
+            timeline_service=TimelineService(
+                TimeBlockRepository(session),
+                RedisTimelineRepository(redis_manager, RedisKeys(settings.redis_prefix)),
+            ),
             redis_manager=redis_manager,
             redis_keys=RedisKeys(settings.redis_prefix),
         )
-        await service.reschedule()
+        await service.reschedule(trigger="daily_refresh")
         await session.commit()
 
 
@@ -91,7 +96,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Igris Backend",
-    version="0.2.0",
+    version=settings.api_version,
     lifespan=lifespan,
     default_response_class=ORJSONResponse,
 )
@@ -99,7 +104,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins or ["*"],
-    allow_credentials=True,
+    allow_credentials=bool(settings.cors_origins) and "*" not in settings.cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -109,25 +114,56 @@ register_http_middleware(app)
 register_exception_handlers(app)
 
 
+def _build_health_payload(*, redis_connected: bool, database_connected: bool) -> dict[str, object]:
+    dependencies_ok = redis_connected and database_connected
+    return {
+        "status": "ok" if dependencies_ok else "degraded",
+        "environment": settings.app_env,
+        "redis": "connected" if redis_connected else "disconnected",
+        "database": "connected" if database_connected else "disconnected",
+        "version": settings.api_version,
+    }
+
+
 @app.get("/health", tags=["health"])
-def health_check() -> dict[str, object]:
-    return {"status": "ok"}
+async def health_check() -> dict[str, object]:
+    redis_ok, db_ok = await _dependency_health()
+    payload = _build_health_payload(
+        redis_connected=redis_ok,
+        database_connected=db_ok,
+    )
+    return {
+        **payload,
+        **success_response(payload),
+    }
 
 
 @app.get("/ready", tags=["health"])
 async def readiness_check(response: Response) -> dict[str, object]:
+    redis_ok, db_ok = await _dependency_health()
+    readiness_status = "ready" if redis_ok and db_ok else "degraded"
+    if readiness_status != "ready":
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    payload = {
+        "status": readiness_status,
+        "environment": settings.app_env,
+        "redis": "connected" if redis_ok else "disconnected",
+        "database": "connected" if db_ok else "disconnected",
+        "version": settings.api_version,
+    }
+    return {
+        **payload,
+        **success_response(payload),
+    }
+
+
+async def _dependency_health() -> tuple[bool, bool]:
     redis_ok = await redis_manager.is_healthy()
     db_ok = True
     if settings.require_database:
         try:
             db_ok = await check_db_connection()
         except Exception:
+            logger.warning("database_health_check_failed", exc_info=True)
             db_ok = False
-    readiness_status = "ready" if redis_ok and db_ok else "degraded"
-    if readiness_status != "ready":
-        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-    return {
-        "status": readiness_status,
-        "redis": redis_ok,
-        "database": db_ok,
-    }
+    return redis_ok, db_ok

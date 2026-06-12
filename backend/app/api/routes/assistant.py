@@ -14,4 +14,6 @@ async def assistant_chat(
     session: AsyncSession = Depends(get_db_session),
 ) -> AssistantChatResponse:
     service = get_assistant_service(session)
-    return await service.chat(payload)
+    response = await service.chat(payload)
+    await session.commit()
+    return response

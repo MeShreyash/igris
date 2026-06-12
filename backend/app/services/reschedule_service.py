@@ -3,10 +3,12 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 
 import asyncio
+from uuid import UUID
 
 from app.core.config import settings
 from app.core.exceptions import ServiceUnavailableError
 from app.core.logging import get_logger
+from app.models.enums import TaskStatus, TimeBlockKind
 from app.repositories.task_repository import TaskRepository
 from app.repositories.time_block_repository import TimeBlockRepository
 from app.redis.client import RedisManager
@@ -36,14 +38,26 @@ class RescheduleService:
         self.redis_manager = redis_manager
         self.redis_keys = redis_keys
 
-    async def reschedule(self, *, target_date: date | None = None, horizon_days: int | None = None) -> RescheduleResponse:
+    async def reschedule(
+        self,
+        *,
+        target_date: date | None = None,
+        horizon_days: int | None = None,
+        trigger: str | None = None,
+    ) -> RescheduleResponse:
         start_date = target_date or datetime.now(timezone.utc).date()
         total_days = horizon_days or settings.default_schedule_horizon_days
         days = [start_date.fromordinal(start_date.toordinal() + offset) for offset in range(total_days)]
         lock_key = self.redis_keys.lock("timeline-rebuild", f"{start_date.isoformat()}:{total_days}")
         logger.info(
             "reschedule_started",
-            extra={"context": {"target_date": start_date.isoformat(), "horizon_days": total_days}},
+            extra={
+                "context": {
+                    "target_date": start_date.isoformat(),
+                    "horizon_days": total_days,
+                    "trigger": trigger or "unspecified",
+                }
+            },
         )
         async with self.redis_manager.lock(
             lock_key,
@@ -66,8 +80,17 @@ class RescheduleService:
                         horizon_days=total_days,
                         now=datetime.now(timezone.utc),
                     )
+                    self._sync_task_schedule_membership(
+                        tasks=tasks,
+                        generated_blocks=runtime_result.generated_blocks,
+                        target_date=start_date,
+                    )
                     await self.time_block_repository.create_many(runtime_result.generated_blocks)
-                    schedules = [await self.timeline_service.get_day_schedule(day) for day in days]
+                    schedules = [
+                        await self.timeline_service.get_persisted_day_schedule(day)
+                        for day in days
+                    ]
+                    await self.timeline_service.cache_schedules(schedules)
             except TimeoutError as exc:
                 logger.exception("reschedule_timeout")
                 raise ServiceUnavailableError(
@@ -90,9 +113,71 @@ class RescheduleService:
             )
         logger.info(
             "reschedule_completed",
-            extra={"context": {"target_date": start_date.isoformat(), "days": len(days)}},
+            extra={
+                "context": {
+                    "target_date": start_date.isoformat(),
+                    "days": len(days),
+                    "trigger": trigger or "unspecified",
+                }
+            },
         )
         return RescheduleResponse(message="Schedule rebuilt", schedules=schedules)
+
+    def _sync_task_schedule_membership(
+        self,
+        *,
+        tasks: list,
+        generated_blocks: list,
+        target_date: date,
+    ) -> None:
+        today_task_ids = self._ordered_day_task_ids(generated_blocks, target_date=target_date)
+        scheduled_today = set(today_task_ids)
+        queue_candidates = [
+            task
+            for task in tasks
+            if task.status not in {TaskStatus.COMPLETED, TaskStatus.SKIPPED}
+            and task.id not in scheduled_today
+        ]
+        queue_candidates.sort(
+            key=lambda task: (
+                0 if task.status == TaskStatus.IN_PROGRESS else 1,
+                0 if task.today_order is not None else 1,
+                task.queue_order if task.queue_order is not None else 10_000,
+                int(task.priority),
+                task.deadline or datetime.max.replace(tzinfo=timezone.utc),
+                task.created_at,
+                str(task.id),
+            )
+        )
+        queue_order_map = {task.id: index for index, task in enumerate(queue_candidates)}
+        today_order_map = {task_id: index for index, task_id in enumerate(today_task_ids)}
+
+        for task in tasks:
+            if task.status in {TaskStatus.COMPLETED, TaskStatus.SKIPPED}:
+                task.today_order = None
+                task.queue_order = None
+                continue
+            if task.id in today_order_map:
+                task.today_order = today_order_map[task.id]
+                task.queue_order = None
+                continue
+            task.today_order = None
+            task.queue_order = queue_order_map.get(task.id, task.queue_order)
+
+    @staticmethod
+    def _ordered_day_task_ids(generated_blocks: list, *, target_date: date) -> list[UUID]:
+        ordered: list[UUID] = []
+        seen: set[UUID] = set()
+        for block in sorted(generated_blocks, key=lambda item: (item.start_time, str(item.task_id or ""))):
+            if (
+                block.kind == TimeBlockKind.TASK
+                and block.task_id is not None
+                and block.start_time.date() == target_date
+                and block.task_id not in seen
+            ):
+                seen.add(block.task_id)
+                ordered.append(block.task_id)
+        return ordered
 
     async def _preserved_blocks(self, target_date: date) -> list:
         if target_date != datetime.now(timezone.utc).date():

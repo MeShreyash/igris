@@ -108,25 +108,32 @@ class AdaptiveSchedulingOrchestrator:
 
     def _prepare_tasks(self, context: SchedulingContext) -> list[AdaptiveTask]:
         grouped = self.heuristics.group_by_context(context.tasks)
-        ordered_groups = sorted(
-            grouped.values(),
-            key=lambda tasks: max(
-                self.heuristics.score_task(task, context=context).total for task in tasks
-            ),
-            reverse=True,
-        )
-        prioritized: list[AdaptiveTask] = []
-        for group in ordered_groups:
+        scored_groups: list[tuple[float, float, int, list[tuple[AdaptiveTask, object]]]] = []
+        for group in grouped.values():
             scored = [
                 (task, self.heuristics.score_task(task, context=context))
                 for task in group
             ]
+            best_total = max(item[1].total for item in scored)
+            best_urgency = max(item[1].urgency_component for item in scored)
+            best_priority = min(int(item[0].priority) for item in scored)
+            scored_groups.append((best_total, best_urgency, best_priority, scored))
+        ordered_groups = sorted(
+            scored_groups,
+            key=lambda item: (-item[0], -item[1], item[2]),
+        )
+        prioritized: list[AdaptiveTask] = []
+        for _, _, _, scored in ordered_groups:
             scored.sort(
                 key=lambda item: (
-                    item[1].total,
-                    -item[0].estimated_duration * context.recovery_state.easy_win_bias,
+                    -(1 if item[0].status.name == "IN_PROGRESS" else 0),
+                    -item[1].total,
+                    -item[1].urgency_component,
+                    int(item[0].priority),
+                    item[0].estimated_duration,
+                    item[0].created_at,
+                    str(item[0].id),
                 ),
-                reverse=True,
             )
             prioritized.extend(task for task, _ in scored)
         deduped = []

@@ -21,7 +21,7 @@ async def create_task(
     reschedule_service = get_reschedule_service(session)
     task = await task_service.create_task(payload)
     await session.flush()
-    await reschedule_service.reschedule()
+    await reschedule_service.reschedule(trigger="task_created")
     await session.commit()
     return await task_service.serialize_task(task)
 
@@ -44,7 +44,7 @@ async def reorder_tasks(
     reschedule_service = get_reschedule_service(session)
     tasks = await task_service.reorder_tasks(payload.tasks)
     await session.flush()
-    await reschedule_service.reschedule()
+    await reschedule_service.reschedule(trigger="task_reordered")
     await session.commit()
     return [await task_service.serialize_task(task) for task in tasks]
 
@@ -59,7 +59,7 @@ async def update_task(
     reschedule_service = get_reschedule_service(session)
     task = await task_service.update_task(task_id, payload)
     await session.flush()
-    await reschedule_service.reschedule()
+    await reschedule_service.reschedule(trigger="task_updated")
     await session.commit()
     return await task_service.serialize_task(task)
 
@@ -73,7 +73,7 @@ async def delete_task(
     reschedule_service = get_reschedule_service(session)
     response = await task_service.delete_task(task_id)
     await session.flush()
-    await reschedule_service.reschedule()
+    await reschedule_service.reschedule(trigger="task_deleted")
     await session.commit()
     return response
 
