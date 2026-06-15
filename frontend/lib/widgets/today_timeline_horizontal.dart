@@ -9,12 +9,18 @@ class TodayTimelineHorizontal extends StatelessWidget {
   const TodayTimelineHorizontal({
     super.key,
     required this.tasks,
+    required this.isTaskPending,
+    required this.didTaskScheduleChange,
     required this.onTapTask,
+    required this.onMoveToQueue,
     required this.onInsertTask,
   });
 
   final List<Task> tasks;
+  final bool Function(String taskId) isTaskPending;
+  final bool Function(String taskId) didTaskScheduleChange;
   final ValueChanged<Task> onTapTask;
+  final ValueChanged<Task> onMoveToQueue;
   final Future<void> Function(TaskDragPayload payload, int insertIndex)
       onInsertTask;
 
@@ -40,7 +46,7 @@ class TodayTimelineHorizontal extends StatelessWidget {
             child: Text(
               candidateData.isNotEmpty
                   ? 'Drop here to schedule for today'
-                  : 'No tasks scheduled for today yet.',
+                  : 'No tasks scheduled for today. Move tasks here from Queue.',
               style: const TextStyle(color: AppTheme.textMuted),
             ),
           );
@@ -49,7 +55,7 @@ class TodayTimelineHorizontal extends StatelessWidget {
     }
 
     return SizedBox(
-      height: 122,
+      height: 156,
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
@@ -69,11 +75,15 @@ class TodayTimelineHorizontal extends StatelessWidget {
                   feedback: Material(
                     color: Colors.transparent,
                     child: SizedBox(
-                      width: 180,
+                      width: 200,
                       child: _TimelineItem(
                         task: tasks[index],
+                        isBusy: isTaskPending(tasks[index].id),
+                        hasScheduleUpdate:
+                            didTaskScheduleChange(tasks[index].id),
                         dragging: true,
                         onTap: () {},
+                        onMoveToQueue: () {},
                       ),
                     ),
                   ),
@@ -81,12 +91,18 @@ class TodayTimelineHorizontal extends StatelessWidget {
                     opacity: 0.28,
                     child: _TimelineItem(
                       task: tasks[index],
+                      isBusy: isTaskPending(tasks[index].id),
+                      hasScheduleUpdate: didTaskScheduleChange(tasks[index].id),
                       onTap: () => onTapTask(tasks[index]),
+                      onMoveToQueue: () => onMoveToQueue(tasks[index]),
                     ),
                   ),
                   child: _TimelineItem(
                     task: tasks[index],
+                    isBusy: isTaskPending(tasks[index].id),
+                    hasScheduleUpdate: didTaskScheduleChange(tasks[index].id),
                     onTap: () => onTapTask(tasks[index]),
+                    onMoveToQueue: () => onMoveToQueue(tasks[index]),
                   ),
                 ),
               ),
@@ -100,12 +116,18 @@ class TodayTimelineHorizontal extends StatelessWidget {
 class _TimelineItem extends StatelessWidget {
   const _TimelineItem({
     required this.task,
+    required this.isBusy,
+    required this.hasScheduleUpdate,
     required this.onTap,
+    required this.onMoveToQueue,
     this.dragging = false,
   });
 
   final Task task;
+  final bool isBusy;
+  final bool hasScheduleUpdate;
   final VoidCallback onTap;
+  final VoidCallback onMoveToQueue;
   final bool dragging;
 
   @override
@@ -114,26 +136,46 @@ class _TimelineItem extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
       child: Container(
-        width: 180,
+        width: 200,
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: dragging ? AppTheme.panel : AppTheme.panelAlt,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: dragging
-                ? AppTheme.neonPurple.withValues(alpha: 0.5)
-                : AppTheme.line,
+            color: isBusy
+                ? AppTheme.softBlue.withValues(alpha: 0.45)
+                : dragging
+                    ? AppTheme.neonPurple.withValues(alpha: 0.5)
+                    : AppTheme.line,
           ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (isBusy)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: _TimelinePill(
+                  label: 'Syncing',
+                  color: AppTheme.softBlue,
+                ),
+              ),
+            if (hasScheduleUpdate)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: _TimelinePill(
+                  label: 'Updated',
+                  color: AppTheme.softBlue,
+                ),
+              ),
             Text(
               task.scheduledTime == null
                   ? 'Unscheduled'
                   : DateFormat('hh:mm a').format(task.scheduledTime!.toLocal()),
-              style: const TextStyle(
-                color: AppTheme.electricViolet,
+              style: TextStyle(
+                color: hasScheduleUpdate
+                    ? AppTheme.softBlue
+                    : AppTheme.electricViolet,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -147,7 +189,47 @@ class _TimelineItem extends StatelessWidget {
                 fontWeight: FontWeight.w700,
               ),
             ),
+            const Spacer(),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: isBusy ? null : onMoveToQueue,
+                icon: const Icon(Icons.west_rounded, size: 16),
+                label: const Text('Back to Queue'),
+              ),
+            ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TimelinePill extends StatelessWidget {
+  const _TimelinePill({
+    required this.label,
+    required this.color,
+  });
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.24)),
+      ),
+      child: Text(
+        label.toUpperCase(),
+        style: TextStyle(
+          color: color,
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.4,
         ),
       ),
     );

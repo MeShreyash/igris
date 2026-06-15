@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/timer_snapshot.dart';
 import '../providers/igris_app_state.dart';
 import '../theme/app_theme.dart';
 import 'assistant_screen.dart';
 import 'drawer_page.dart';
+import 'focus_mode_screen.dart';
 import 'today_screen.dart';
 
 class IgrisShell extends StatelessWidget {
@@ -37,7 +39,24 @@ class IgrisShell extends StatelessWidget {
           ),
         ),
         child: SafeArea(
-          child: screens[state.selectedTabIndex.clamp(0, screens.length - 1)],
+          child: Column(
+            children: [
+              if (state.hasActiveFocusSession)
+                _FocusSessionBar(
+                  snapshot: state.timerSnapshot,
+                  onPause: state.isPomodoroSyncing ? null : state.pausePomodoro,
+                  onReset: state.isPomodoroSyncing ? null : state.resetPomodoro,
+                  onOpenFocus: () => FocusModeScreen.show(
+                    context,
+                    state.timerSnapshot.taskId!,
+                  ),
+                ),
+              Expanded(
+                child: screens[
+                    state.selectedTabIndex.clamp(0, screens.length - 1)],
+              ),
+            ],
+          ),
         ),
       ),
       bottomNavigationBar: SafeArea(
@@ -76,6 +95,86 @@ class IgrisShell extends StatelessWidget {
                 label: 'Assistant',
                 selected: state.selectedTabIndex == 2,
                 onTap: () => context.read<IgrisAppState>().selectTab(2),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FocusSessionBar extends StatelessWidget {
+  const _FocusSessionBar({
+    required this.snapshot,
+    required this.onPause,
+    required this.onReset,
+    required this.onOpenFocus,
+  });
+
+  final TimerSnapshot snapshot;
+  final VoidCallback? onPause;
+  final VoidCallback? onReset;
+  final VoidCallback onOpenFocus;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: InkWell(
+        onTap: onOpenFocus,
+        borderRadius: BorderRadius.circular(22),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: AppTheme.panel,
+            borderRadius: BorderRadius.circular(22),
+            border:
+                Border.all(color: AppTheme.softBlue.withValues(alpha: 0.25)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.timer_outlined, color: AppTheme.softBlue),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      snapshot.taskTitle ?? 'Focus session',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppTheme.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${snapshot.phaseLabel} • ${snapshot.remainingLabel}',
+                      style: const TextStyle(
+                        color: AppTheme.textMuted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: snapshot.isRunning ? onPause : null,
+                icon: const Icon(Icons.pause_rounded),
+                tooltip: 'Pause focus timer',
+              ),
+              IconButton(
+                onPressed: onReset,
+                icon: const Icon(Icons.replay_rounded),
+                tooltip: 'Reset focus timer',
+              ),
+              const Icon(
+                Icons.open_in_full_rounded,
+                color: AppTheme.textMuted,
+                size: 18,
               ),
             ],
           ),

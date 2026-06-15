@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../models/igris_mvp_stats.dart';
+import '../models/smart_nudge.dart';
+import '../providers/igris_app_state.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/mvp_productivity_graph.dart';
 import '../widgets/section_panel.dart';
+import '../widgets/smart_nudge_banner.dart';
 
 class StatsScreen extends StatefulWidget {
   const StatsScreen({super.key});
@@ -49,6 +53,8 @@ class _StatsScreenState extends State<StatsScreen> {
   @override
   Widget build(BuildContext context) {
     final stats = _stats;
+    final appState = context.watch<IgrisAppState>();
+    final nudges = appState.smartNudgesFor(SmartNudgePlacement.stats);
 
     return Scaffold(
       backgroundColor: AppTheme.background,
@@ -83,7 +89,21 @@ class _StatsScreenState extends State<StatsScreen> {
                                 : 32.0;
 
                         final mainSections = [
-                          _HeroSection(stats: stats),
+                          Column(
+                            children: [
+                              if (nudges.isNotEmpty) ...[
+                                SmartNudgeStack(
+                                  nudges: nudges,
+                                  onDismiss: (nudge) =>
+                                      appState.dismissSmartNudge(nudge.id),
+                                  onAction: (nudge) =>
+                                      _handleNudgeAction(appState, nudge),
+                                ),
+                                const SizedBox(height: 8),
+                              ],
+                              _HeroSection(stats: stats),
+                            ],
+                          ),
                           _MetricsGrid(stats: stats),
                           SectionPanel(
                             child: MvpProductivityGraph(points: stats.trend),
@@ -146,6 +166,18 @@ class _StatsScreenState extends State<StatsScreen> {
                       },
                     ),
     );
+  }
+
+  Future<void> _handleNudgeAction(
+    IgrisAppState appState,
+    SmartNudge nudge,
+  ) async {
+    await appState.performSmartNudgeAction(nudge);
+    if (!mounted) return;
+    if ((nudge.id == 'overload' || nudge.id == 'skipped_tasks') &&
+        Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
   }
 }
 
@@ -253,9 +285,27 @@ class _MetricsGrid extends StatelessWidget {
         'Completed',
         '${stats.execution.tasksCompleted}/${stats.execution.tasksPlanned}'
       ),
-      ('Focus time', '${stats.quality.focusTime} min'),
-      ('Efficiency', '${(stats.quality.efficiencyScore * 100).round()}%'),
+      (
+        'Plan completion',
+        '${stats.execution.planCompletionRate.round()}%',
+      ),
+      (
+        'High priority',
+        '${stats.execution.highPriorityCompletionRate.round()}%',
+      ),
+      ('Skip rate', '${stats.execution.skipRate.round()}%'),
+      ('Focus minutes', '${stats.quality.focusMinutes} min'),
+      ('Goal alignment', '${stats.strategy.goalAlignmentRate.round()}%'),
+      ('Overload', _formatOverloadStatus(stats.execution.overloadStatus)),
+      ('Planned minutes', '${stats.execution.plannedMinutes} min'),
+      ('Completed minutes', '${stats.execution.completedMinutes} min'),
       ('Streak', '${stats.execution.streak} days'),
+      (
+        'Stability',
+        stats.execution.scheduleStability == null
+            ? 'Unavailable'
+            : '${stats.execution.scheduleStability}',
+      ),
     ];
 
     return LayoutBuilder(
@@ -305,6 +355,17 @@ class _MetricsGrid extends StatelessWidget {
       },
     );
   }
+
+  String _formatOverloadStatus(String status) {
+    switch (status) {
+      case 'high':
+        return 'High';
+      case 'medium':
+        return 'Medium';
+      default:
+        return 'Low';
+    }
+  }
 }
 
 class _StrategySection extends StatelessWidget {
@@ -334,6 +395,20 @@ class _StrategySection extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             '${stats.strategy.highValueWorkRatio.round()}%',
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'Goal alignment rate',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: AppTheme.textMuted,
+                ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '${stats.strategy.goalAlignmentRate.round()}%',
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.w800,
                 ),

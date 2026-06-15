@@ -17,6 +17,7 @@ class Task {
     this.todayOrder,
     this.queueOrder,
     this.scheduledTime,
+    this.scheduledEndTime,
   });
 
   final String id;
@@ -24,7 +25,7 @@ class Task {
   final int duration;
   final int timeSpent;
   final int priority;
-  final String goalId;
+  final String? goalId;
   final String status;
   final DateTime? deadline;
   final DateTime createdAt;
@@ -34,6 +35,7 @@ class Task {
   final int? todayOrder;
   final int? queueOrder;
   final DateTime? scheduledTime;
+  final DateTime? scheduledEndTime;
 
   bool get isCompleted => status == 'completed';
   bool get isInProgress => status == 'in_progress';
@@ -50,6 +52,7 @@ class Task {
     String? status,
     Object? deadline = _taskUnset,
     Object? scheduledTime = _taskUnset,
+    Object? scheduledEndTime = _taskUnset,
     DateTime? createdAt,
     DateTime? completedAt,
     int? rescheduleCount,
@@ -71,6 +74,9 @@ class Task {
       scheduledTime: identical(scheduledTime, _taskUnset)
           ? this.scheduledTime
           : scheduledTime as DateTime?,
+      scheduledEndTime: identical(scheduledEndTime, _taskUnset)
+          ? this.scheduledEndTime
+          : scheduledEndTime as DateTime?,
       createdAt: createdAt ?? this.createdAt,
       completedAt: completedAt ?? this.completedAt,
       rescheduleCount: rescheduleCount ?? this.rescheduleCount,
@@ -92,7 +98,7 @@ class Task {
       duration: json['duration'] as int,
       timeSpent: (json['time_spent'] as num?)?.toInt() ?? 0,
       priority: json['priority'] as int,
-      goalId: json['goal_id'] as String? ?? '',
+      goalId: json['goal_id'] as String?,
       status: rawStatus,
       deadline: json['deadline'] == null
           ? null
@@ -105,6 +111,9 @@ class Task {
       alarmEnabled: json['alarm_enabled'] as bool? ?? false,
       todayOrder: (json['today_order'] as num?)?.toInt(),
       queueOrder: (json['queue_order'] as num?)?.toInt(),
+      scheduledEndTime: json['scheduled_end_time'] == null
+          ? null
+          : DateTime.parse(json['scheduled_end_time'] as String),
     );
   }
 
@@ -124,6 +133,7 @@ class Task {
       'alarm_enabled': alarmEnabled,
       'today_order': todayOrder,
       'queue_order': queueOrder,
+      'scheduled_end_time': scheduledEndTime?.toIso8601String(),
     };
   }
 }

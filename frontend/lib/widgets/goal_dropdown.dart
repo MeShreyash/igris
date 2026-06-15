@@ -12,7 +12,7 @@ class GoalDropdown extends StatelessWidget {
   });
 
   final List<IgrisGoal> goals;
-  final String value;
+  final String? value;
   final ValueChanged<String?> onChanged;
 
   @override
@@ -21,14 +21,18 @@ class GoalDropdown extends StatelessWidget {
       initialValue: value,
       dropdownColor: AppTheme.panelAlt,
       decoration: _inputDecoration(),
-      items: goals
-          .map(
-            (goal) => DropdownMenuItem(
-              value: goal.id,
-              child: Text('${goal.name} • P${goal.priority}'),
-            ),
-          )
-          .toList(),
+      items: [
+        const DropdownMenuItem<String>(
+          value: null,
+          child: Text('No goal'),
+        ),
+        ...goals.map(
+          (goal) => DropdownMenuItem(
+            value: goal.id,
+            child: Text('${goal.name} • P${goal.priority}'),
+          ),
+        ),
+      ],
       onChanged: onChanged,
     );
   }

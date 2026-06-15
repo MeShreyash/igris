@@ -4,11 +4,14 @@ import 'package:provider/provider.dart';
 
 import '../models/task_drag_payload.dart';
 import '../models/task.dart';
+import '../models/smart_nudge.dart';
 import '../providers/igris_app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/add_task_modal.dart';
 import '../widgets/goal_card.dart';
+import '../widgets/goal_breakdown_modal.dart';
 import '../widgets/section_panel.dart';
+import '../widgets/smart_nudge_banner.dart';
 import '../widgets/task_list.dart';
 import '../widgets/today_timeline_horizontal.dart';
 
@@ -20,6 +23,9 @@ class DrawerPage extends StatefulWidget {
 }
 
 class _DrawerPageState extends State<DrawerPage> {
+  int _lastTimelineNoticeVersion = 0;
+  String? _lastErrorMessage;
+
   @override
   void initState() {
     super.initState();
@@ -32,6 +38,8 @@ class _DrawerPageState extends State<DrawerPage> {
   Widget build(BuildContext context) {
     final state = context.watch<IgrisAppState>();
     final isWide = MediaQuery.sizeOf(context).width > 1000;
+
+    _handleUiMessages(state);
 
     final header = Row(
       children: [
@@ -47,9 +55,20 @@ class _DrawerPageState extends State<DrawerPage> {
                     ),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'All tasks and goals',
-                style: TextStyle(color: AppTheme.textMuted),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  const Text(
+                    'All tasks and goals',
+                    style: TextStyle(color: AppTheme.textMuted),
+                  ),
+                  if (state.isSyncingTimeline)
+                    const _QueueHeaderChip(
+                      label: 'Timeline syncing',
+                      color: AppTheme.softBlue,
+                    ),
+                ],
               ),
             ],
           ),
@@ -77,11 +96,14 @@ class _DrawerPageState extends State<DrawerPage> {
           ),
           const SizedBox(height: 14),
           SizedBox(
-            height: 170,
+            height: 220,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              itemBuilder: (context, index) =>
-                  GoalCard(goal: state.goals[index]),
+              itemBuilder: (context, index) => GoalCard(
+                goal: state.goals[index],
+                onBreakDown: () =>
+                    GoalBreakdownModal.show(context, state.goals[index]),
+              ),
               separatorBuilder: (_, __) => const SizedBox(width: 12),
               itemCount: state.goals.length,
             ),
@@ -119,10 +141,16 @@ class _DrawerPageState extends State<DrawerPage> {
           const SizedBox(height: 14),
           TodayTimelineHorizontal(
             tasks: state.todayRemoteTasks,
+            isTaskPending: state.isTaskPending,
+            didTaskScheduleChange: state.didTaskScheduleChange,
             onTapTask: (task) => _showTaskDetails(
               context,
               task,
               state.remoteGoalNameFor(task.goalId),
+            ),
+            onMoveToQueue: (task) => state.moveTodayTaskToQueue(
+              taskId: task.id,
+              index: state.queueRemoteTasks.length,
             ),
             onInsertTask: (payload, insertIndex) =>
                 _handleTodayInsert(state, payload, insertIndex),
@@ -154,13 +182,23 @@ class _DrawerPageState extends State<DrawerPage> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Tasks without a block today stay here until the backend scheduler places them.',
+            'Tasks without a block today stay here until the backend scheduler places them. Tasks pushed out of Today are marked Back in Queue.',
             style: TextStyle(color: AppTheme.textMuted),
           ),
+          if (state.tasksError != null) ...[
+            const SizedBox(height: 12),
+            _QueueInlineBanner(
+              message: state.tasksError!,
+              onRetry: state.refreshRemoteTasks,
+            ),
+          ],
           const SizedBox(height: 16),
           TaskList(
             tasks: state.queueRemoteTasks,
             goalNameFor: state.remoteGoalNameFor,
+            isTaskPending: state.isTaskPending,
+            wasTaskMovedBackToQueue: state.wasTaskMovedBackToQueue,
+            onCreateTask: () => AddTaskModal.show(context),
             onTapTask: (task) => _showTaskDetails(
               context,
               task,
@@ -168,6 +206,10 @@ class _DrawerPageState extends State<DrawerPage> {
             ),
             onEditTask: (task) => AddTaskModal.show(context, task: task),
             onDeleteTask: (task) => _deleteTask(context, task),
+            onMoveToToday: (task) => state.moveQueueTaskToToday(
+              taskId: task.id,
+              index: state.todayRemoteTasks.length,
+            ),
             onInsertTask: (payload, insertIndex) =>
                 _handleQueueInsert(state, payload, insertIndex),
           ),
@@ -179,6 +221,14 @@ class _DrawerPageState extends State<DrawerPage> {
       padding: EdgeInsets.fromLTRB(isWide ? 36 : 20, 18, isWide ? 36 : 20, 24),
       children: [
         header,
+        if (state.smartNudgesFor(SmartNudgePlacement.queue).isNotEmpty) ...[
+          const SizedBox(height: 16),
+          SmartNudgeStack(
+            nudges: state.smartNudgesFor(SmartNudgePlacement.queue),
+            onDismiss: (nudge) => state.dismissSmartNudge(nudge.id),
+            onAction: state.performSmartNudgeAction,
+          ),
+        ],
         const SizedBox(height: 22),
         goalsSection,
         const SizedBox(height: 18),
@@ -204,6 +254,38 @@ class _DrawerPageState extends State<DrawerPage> {
         ],
       ],
     );
+  }
+
+  void _handleUiMessages(IgrisAppState state) {
+    if (state.timelineNoticeVersion != _lastTimelineNoticeVersion &&
+        state.timelineNotice != null) {
+      _lastTimelineNoticeVersion = state.timelineNoticeVersion;
+      final notice = state.timelineNotice!;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(notice),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      });
+    }
+
+    if (state.tasksError != null && state.tasksError != _lastErrorMessage) {
+      _lastErrorMessage = state.tasksError;
+      final errorMessage = state.tasksError!;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(errorMessage),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      });
+    }
   }
 
   Future<void> _deleteTask(BuildContext context, Task task) async {
@@ -292,6 +374,79 @@ class _DrawerPageState extends State<DrawerPage> {
             ),
             const SizedBox(height: 18),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QueueInlineBanner extends StatelessWidget {
+  const _QueueInlineBanner({
+    required this.message,
+    required this.onRetry,
+  });
+
+  final String message;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE57373).withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: const Color(0xFFE57373).withValues(alpha: 0.28),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.error_outline_rounded,
+            color: Color(0xFFE57373),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(color: AppTheme.textPrimary),
+            ),
+          ),
+          TextButton(
+            onPressed: onRetry,
+            child: const Text('Retry'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QueueHeaderChip extends StatelessWidget {
+  const _QueueHeaderChip({
+    required this.label,
+    required this.color,
+  });
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.24)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: color,
+          fontWeight: FontWeight.w700,
+          fontSize: 12,
         ),
       ),
     );

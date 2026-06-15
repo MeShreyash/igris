@@ -7,9 +7,11 @@ class GoalCard extends StatelessWidget {
   const GoalCard({
     super.key,
     required this.goal,
+    required this.onBreakDown,
   });
 
   final IgrisGoal goal;
+  final VoidCallback onBreakDown;
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +55,15 @@ class GoalCard extends StatelessWidget {
             style: const TextStyle(
               color: AppTheme.softBlue,
               fontWeight: FontWeight.w700,
+            ),
+          ),
+          const Spacer(),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: onBreakDown,
+              icon: const Icon(Icons.account_tree_outlined, size: 17),
+              label: const Text('Break down'),
             ),
           ),
         ],

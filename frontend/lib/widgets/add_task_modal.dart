@@ -61,9 +61,10 @@ class _AddTaskModalState extends State<AddTaskModal> {
   late final TextEditingController _titleController;
   late final TextEditingController _durationController;
   late int _priority;
-  late String _goalId;
+  String? _goalId;
   DateTime? _deadline;
   bool _isSaving = false;
+  String? _validationMessage;
 
   bool get _isEditing => widget.task != null;
 
@@ -75,7 +76,7 @@ class _AddTaskModalState extends State<AddTaskModal> {
       text: widget.task == null ? '45' : '${widget.task!.duration}',
     );
     _priority = widget.task?.priority ?? 3;
-    _goalId = widget.task?.goalId ?? widget.goals.first.id;
+    _goalId = widget.task?.goalId;
     _deadline = widget.task?.deadline;
   }
 
@@ -178,7 +179,6 @@ class _AddTaskModalState extends State<AddTaskModal> {
                         goals: widget.goals,
                         value: _goalId,
                         onChanged: (value) {
-                          if (value == null) return;
                           setState(() => _goalId = value);
                         },
                       ),
@@ -227,6 +227,26 @@ class _AddTaskModalState extends State<AddTaskModal> {
                       ),
                     ),
                     const SizedBox(height: 22),
+                    if (_validationMessage != null) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color:
+                              const Color(0xFFE57373).withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color:
+                                const Color(0xFFE57373).withValues(alpha: 0.24),
+                          ),
+                        ),
+                        child: Text(
+                          _validationMessage!,
+                          style: const TextStyle(color: AppTheme.textPrimary),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
                     Row(
                       children: [
                         if (_isEditing) ...[
@@ -323,10 +343,18 @@ class _AddTaskModalState extends State<AddTaskModal> {
     final title = _titleController.text.trim();
     final duration = int.tryParse(_durationController.text.trim()) ?? 0;
     if (title.isEmpty || duration <= 0) {
+      setState(() {
+        _validationMessage = title.isEmpty
+            ? 'Task title is required.'
+            : 'Duration must be greater than 0.';
+      });
       return;
     }
 
-    setState(() => _isSaving = true);
+    setState(() {
+      _isSaving = true;
+      _validationMessage = null;
+    });
     final state = context.read<IgrisAppState>();
 
     try {

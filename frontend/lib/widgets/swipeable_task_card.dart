@@ -10,6 +10,11 @@ class SwipeableTaskCard extends StatelessWidget {
     super.key,
     required this.task,
     required this.isCurrent,
+    required this.isNext,
+    required this.isLater,
+    required this.hasScheduleUpdate,
+    required this.goalName,
+    required this.isBusy,
     required this.timerSnapshot,
     required this.onTap,
     required this.onComplete,
@@ -19,10 +24,16 @@ class SwipeableTaskCard extends StatelessWidget {
     required this.onPausePomodoro,
     required this.onResetPomodoro,
     required this.onSkipPomodoro,
+    required this.onOpenFocus,
   });
 
   final Task task;
   final bool isCurrent;
+  final bool isNext;
+  final bool isLater;
+  final bool hasScheduleUpdate;
+  final String goalName;
+  final bool isBusy;
   final TimerSnapshot timerSnapshot;
   final VoidCallback onTap;
   final VoidCallback onComplete;
@@ -32,20 +43,30 @@ class SwipeableTaskCard extends StatelessWidget {
   final VoidCallback onPausePomodoro;
   final VoidCallback onResetPomodoro;
   final VoidCallback onSkipPomodoro;
+  final VoidCallback onOpenFocus;
 
   bool get _isActivePomodoroTask => timerSnapshot.taskId == task.id;
 
   @override
   Widget build(BuildContext context) {
     final isCompleted = task.isCompleted;
-    final timeLabel = task.scheduledTime == null
-        ? 'Unscheduled'
-        : DateFormat('hh:mm a').format(task.scheduledTime!.toLocal());
+    final isSkipped = task.isSkipped;
+    final isResolved = isCompleted || isSkipped;
+    final timeLabel = _buildTimeLabel();
+    final cardBorder = _isActivePomodoroTask
+        ? AppTheme.softBlue.withValues(alpha: 0.95)
+        : isCurrent
+            ? AppTheme.neonPurple.withValues(alpha: 0.9)
+            : isNext
+                ? AppTheme.electricViolet.withValues(alpha: 0.6)
+                : AppTheme.line;
 
     return Dismissible(
       key: ValueKey(task.id),
-      direction:
-          isCompleted ? DismissDirection.none : DismissDirection.horizontal,
+      direction: isResolved || isBusy
+          ? DismissDirection.none
+          : DismissDirection.horizontal,
+      movementDuration: const Duration(milliseconds: 180),
       background: const _SwipeBackground(
         alignment: Alignment.centerLeft,
         color: AppTheme.softBlue,
@@ -59,10 +80,14 @@ class SwipeableTaskCard extends StatelessWidget {
         label: 'Skipped',
       ),
       confirmDismiss: (direction) async {
-        if (direction == DismissDirection.startToEnd && !isCompleted) {
+        if (direction == DismissDirection.startToEnd &&
+            !isResolved &&
+            !isBusy) {
           onComplete();
         }
-        if (direction == DismissDirection.endToStart && !isCompleted) {
+        if (direction == DismissDirection.endToStart &&
+            !isResolved &&
+            !isBusy) {
           onSkip();
         }
         return false;
@@ -73,14 +98,10 @@ class SwipeableTaskCard extends StatelessWidget {
           duration: const Duration(milliseconds: 220),
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            color: AppTheme.panel,
+            color: isResolved ? AppTheme.panelAlt : AppTheme.panel,
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
-              color: _isActivePomodoroTask
-                  ? AppTheme.softBlue.withValues(alpha: 0.95)
-                  : isCurrent
-                      ? AppTheme.neonPurple.withValues(alpha: 0.9)
-                      : AppTheme.line,
+              color: cardBorder,
               width: _isActivePomodoroTask || isCurrent ? 1.4 : 1,
             ),
             boxShadow: [
@@ -99,6 +120,44 @@ class SwipeableTaskCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (isCurrent)
+                    const _TopPill(label: 'Now', color: AppTheme.neonPurple),
+                  if (isNext && !isCurrent)
+                    const _TopPill(
+                        label: 'Next', color: AppTheme.electricViolet),
+                  if (isLater)
+                    const _TopPill(label: 'Later', color: AppTheme.textMuted),
+                  if (isCompleted)
+                    const _TopPill(
+                        label: 'Completed', color: AppTheme.softBlue),
+                  if (isSkipped)
+                    const _TopPill(
+                      label: 'Skipped',
+                      color: Color(0xFFE57373),
+                    ),
+                  if (hasScheduleUpdate)
+                    const _TopPill(
+                      label: 'Updated',
+                      color: AppTheme.softBlue,
+                    ),
+                  if (_isActivePomodoroTask)
+                    const _TopPill(label: 'Focus', color: AppTheme.softBlue),
+                  if (isBusy)
+                    const _TopPill(label: 'Syncing', color: AppTheme.textMuted),
+                ],
+              ),
+              if (isCurrent ||
+                  isNext ||
+                  isLater ||
+                  isCompleted ||
+                  isSkipped ||
+                  _isActivePomodoroTask ||
+                  isBusy)
+                const SizedBox(height: 12),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -110,19 +169,41 @@ class SwipeableTaskCard extends StatelessWidget {
                           task.title,
                           style:
                               Theme.of(context).textTheme.titleMedium?.copyWith(
-                                    color: isCompleted
+                                    color: isResolved
                                         ? AppTheme.textMuted
                                         : AppTheme.textPrimary,
                                     fontWeight: FontWeight.w700,
-                                    decoration: isCompleted
+                                    decoration: isResolved
                                         ? TextDecoration.lineThrough
                                         : null,
                                   ),
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          '$timeLabel  •  ${task.duration} min  •  P${task.priority}',
-                          style: const TextStyle(color: AppTheme.textMuted),
+                          '$timeLabel  •  ${task.duration} min  •  ${_priorityLabel(task.priority)}',
+                          style: TextStyle(
+                            color: hasScheduleUpdate
+                                ? AppTheme.softBlue
+                                : AppTheme.textMuted,
+                            fontWeight: hasScheduleUpdate
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _MetaChip(
+                              label: goalName.isEmpty ? 'Unassigned' : goalName,
+                              icon: Icons.flag_rounded,
+                            ),
+                            _MetaChip(
+                              label: _statusLabel(task.status),
+                              icon: _statusIcon(task.status),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -133,7 +214,7 @@ class SwipeableTaskCard extends StatelessWidget {
                     child: IconButton(
                       tooltip:
                           task.alarmEnabled ? 'Disable alarm' : 'Enable alarm',
-                      onPressed: onToggleAlarm,
+                      onPressed: isBusy ? null : onToggleAlarm,
                       icon: Icon(
                         task.alarmEnabled
                             ? Icons.alarm_on_rounded
@@ -151,21 +232,45 @@ class SwipeableTaskCard extends StatelessWidget {
                 children: [
                   _StatusBadge(status: task.status),
                   const Spacer(),
+                  if (!isResolved)
+                    IconButton(
+                      onPressed: isBusy ? null : onOpenFocus,
+                      icon: const Icon(Icons.center_focus_strong_rounded),
+                      color: _isActivePomodoroTask
+                          ? AppTheme.softBlue
+                          : AppTheme.textMuted,
+                      tooltip: 'Open Focus Mode',
+                    ),
                   if (_isActivePomodoroTask)
                     Padding(
                       padding: const EdgeInsets.only(right: 10),
-                      child: Text(
-                        timerSnapshot.remainingLabel,
-                        style: const TextStyle(
-                          color: AppTheme.softBlue,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            timerSnapshot.remainingLabel,
+                            style: const TextStyle(
+                              color: AppTheme.softBlue,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            timerSnapshot.phaseLabel,
+                            style: const TextStyle(
+                              color: AppTheme.textMuted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   _PomodoroControls(
                     isActiveTask: _isActivePomodoroTask,
                     isRunning: _isActivePomodoroTask && timerSnapshot.isRunning,
                     isPaused: _isActivePomodoroTask && timerSnapshot.isPaused,
+                    enabled: !isResolved && !isBusy,
                     onPlay: onPlayPomodoro,
                     onPause: onPausePomodoro,
                     onReset: onResetPomodoro,
@@ -179,6 +284,61 @@ class SwipeableTaskCard extends StatelessWidget {
       ),
     );
   }
+
+  String _buildTimeLabel() {
+    final start = task.scheduledTime;
+    if (start == null) {
+      return 'Unscheduled';
+    }
+    final startLabel = DateFormat('hh:mm a').format(start.toLocal());
+    final end = task.scheduledEndTime;
+    if (end == null) {
+      return startLabel;
+    }
+    final endLabel = DateFormat('hh:mm a').format(end.toLocal());
+    return '$startLabel - $endLabel';
+  }
+
+  String _priorityLabel(int priority) {
+    switch (priority) {
+      case 1:
+        return 'Very high';
+      case 2:
+        return 'High';
+      case 3:
+        return 'Medium';
+      case 4:
+        return 'Low';
+      default:
+        return 'P$priority';
+    }
+  }
+
+  String _statusLabel(String status) {
+    switch (status) {
+      case 'completed':
+        return 'Completed';
+      case 'in_progress':
+        return 'Active';
+      case 'skipped':
+        return 'Skipped';
+      default:
+        return 'Pending';
+    }
+  }
+
+  IconData _statusIcon(String status) {
+    switch (status) {
+      case 'completed':
+        return Icons.check_circle_rounded;
+      case 'in_progress':
+        return Icons.play_circle_rounded;
+      case 'skipped':
+        return Icons.skip_next_rounded;
+      default:
+        return Icons.schedule_rounded;
+    }
+  }
 }
 
 class _PomodoroControls extends StatelessWidget {
@@ -186,6 +346,7 @@ class _PomodoroControls extends StatelessWidget {
     required this.isActiveTask,
     required this.isRunning,
     required this.isPaused,
+    required this.enabled,
     required this.onPlay,
     required this.onPause,
     required this.onReset,
@@ -195,6 +356,7 @@ class _PomodoroControls extends StatelessWidget {
   final bool isActiveTask;
   final bool isRunning;
   final bool isPaused;
+  final bool enabled;
   final VoidCallback onPlay;
   final VoidCallback onPause;
   final VoidCallback onReset;
@@ -208,7 +370,7 @@ class _PomodoroControls extends StatelessWidget {
         IconButton(
           tooltip:
               isPaused || !isActiveTask ? 'Play focus timer' : 'Focus running',
-          onPressed: isRunning ? null : onPlay,
+          onPressed: !enabled || isRunning ? null : onPlay,
           icon: Icon(
             Icons.play_arrow_rounded,
             color: isRunning ? AppTheme.line : AppTheme.softBlue,
@@ -216,7 +378,7 @@ class _PomodoroControls extends StatelessWidget {
         ),
         IconButton(
           tooltip: 'Pause timer',
-          onPressed: isRunning ? onPause : null,
+          onPressed: enabled && isRunning ? onPause : null,
           icon: Icon(
             Icons.pause_rounded,
             color: isRunning ? AppTheme.softBlue : AppTheme.line,
@@ -224,7 +386,7 @@ class _PomodoroControls extends StatelessWidget {
         ),
         IconButton(
           tooltip: 'Skip focus block',
-          onPressed: isActiveTask ? onSkip : null,
+          onPressed: enabled && isActiveTask ? onSkip : null,
           icon: Icon(
             Icons.skip_next_rounded,
             color: isActiveTask ? AppTheme.textMuted : AppTheme.line,
@@ -232,13 +394,75 @@ class _PomodoroControls extends StatelessWidget {
         ),
         IconButton(
           tooltip: 'Reset timer',
-          onPressed: isActiveTask ? onReset : null,
+          onPressed: enabled && isActiveTask ? onReset : null,
           icon: Icon(
             Icons.replay_rounded,
             color: isActiveTask ? AppTheme.textMuted : AppTheme.line,
           ),
         ),
       ],
+    );
+  }
+}
+
+class _TopPill extends StatelessWidget {
+  const _TopPill({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
+      ),
+      child: Text(
+        label.toUpperCase(),
+        style: TextStyle(
+          color: color,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.5,
+        ),
+      ),
+    );
+  }
+}
+
+class _MetaChip extends StatelessWidget {
+  const _MetaChip({required this.label, required this.icon});
+
+  final String label;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: AppTheme.panelAlt,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AppTheme.line),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: AppTheme.textMuted),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(
+              color: AppTheme.textPrimary,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
