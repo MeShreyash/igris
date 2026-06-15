@@ -1,11 +1,11 @@
 {
-    "name": "igris",
-    "short_name": "igris",
+    "name": "Igris Productivity Planner",
+    "short_name": "Igris",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#090B12",
+    "theme_color": "#090B12",
+    "description": "Adaptive productivity execution planner.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

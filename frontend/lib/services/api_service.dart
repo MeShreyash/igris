@@ -1,8 +1,8 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../core/app_config.dart';
 import '../models/assistant_chat.dart';
 import '../models/igris_goal.dart';
 import '../models/igris_mvp_stats.dart';
@@ -14,28 +14,10 @@ const _unset = Object();
 class ApiService {
   ApiService({http.Client? client, String? baseUrl})
       : _client = client ?? http.Client(),
-        _baseUrl = baseUrl ?? _resolveBaseUrl();
+        _baseUrl = baseUrl ?? AppConfig.apiBaseUrl;
 
   final http.Client _client;
   final String _baseUrl;
-  static const _configuredBaseUrl =
-      String.fromEnvironment('API_BASE_URL', defaultValue: '');
-
-  static String _resolveBaseUrl() {
-    if (_configuredBaseUrl.isNotEmpty) {
-      return _configuredBaseUrl;
-    }
-    if (kIsWeb) {
-      return 'http://127.0.0.1:8000/api/v1';
-    }
-
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.android:
-        return 'http://10.0.2.2:8000/api/v1';
-      default:
-        return 'http://127.0.0.1:8000/api/v1';
-    }
-  }
 
   Future<List<Task>> getTasks() async {
     final response = await _client.get(Uri.parse('$_baseUrl/tasks'));
