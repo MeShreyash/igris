@@ -35,7 +35,7 @@ class TaskService:
 
     async def create_task(self, payload: TaskCreate) -> Task:
         await self._ensure_goal_exists(payload.goal_id)
-        task = Task(**payload.model_dump())
+        task = Task(user_id=self.task_repository.user_id, **payload.model_dump())
         if task.queue_order is None:
             task.queue_order = await self.task_repository.max_queue_order() + 1
         if task.status == TaskStatus.COMPLETED:

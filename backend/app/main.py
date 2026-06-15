@@ -5,12 +5,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import ORJSONResponse
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.errors import register_exception_handlers
 from app.api.middleware import register_http_middleware
 from app.api.responses import success_response
 from app.api.router import api_router
 from app.core.config import settings
+from app.core.identity import SYSTEM_USER_ID
 from app.core.logging import configure_logging, get_logger
 from app.db.session import AsyncSessionLocal, check_db_connection, close_db, init_db
 from app.redis.client import redis_manager
@@ -30,6 +33,7 @@ from app.services.reschedule_service import RescheduleService
 from app.repositories.task_repository import TaskRepository
 from app.repositories.time_block_repository import TimeBlockRepository
 from app.repositories.timeline_repository import RedisTimelineRepository
+from app.models.task import Task
 from app.services.realtime_service import timeline_hub
 from app.services.timeline_service import TimelineService
 
@@ -41,14 +45,21 @@ scheduler = AsyncIOScheduler(timezone="UTC")
 
 async def _daily_refresh() -> None:
     async with AsyncSessionLocal() as session:
-        weights = build_scheduling_weights()
-        heuristics = SchedulingHeuristics(weights)
-        workload_analyzer = WorkloadAnalyzer()
-        timeline_builder = TimelineBuilder()
-        task_placement_engine = TaskPlacementEngine(heuristics)
-        service = RescheduleService(
-            task_repository=TaskRepository(session),
-            time_block_repository=TimeBlockRepository(session),
+        user_ids = list((await session.execute(select(Task.user_id).distinct())).scalars())
+        for user_id in user_ids or [SYSTEM_USER_ID]:
+            await _refresh_user_schedule(session, user_id)
+        await session.commit()
+
+
+async def _refresh_user_schedule(session: AsyncSession, user_id) -> None:
+    weights = build_scheduling_weights()
+    heuristics = SchedulingHeuristics(weights)
+    workload_analyzer = WorkloadAnalyzer()
+    timeline_builder = TimelineBuilder()
+    task_placement_engine = TaskPlacementEngine(heuristics)
+    service = RescheduleService(
+            task_repository=TaskRepository(session, user_id),
+            time_block_repository=TimeBlockRepository(session, user_id),
             adaptive_runtime=AdaptiveScheduleRuntime(
                 bridge=SqlAlchemySchedulingBridge(),
                 orchestrator=AdaptiveSchedulingOrchestrator(
@@ -65,14 +76,14 @@ async def _daily_refresh() -> None:
                 time_block_manager=TimeBlockManager(),
             ),
             timeline_service=TimelineService(
-                TimeBlockRepository(session),
+                TimeBlockRepository(session, user_id),
                 RedisTimelineRepository(redis_manager, RedisKeys(settings.redis_prefix)),
+                user_id,
             ),
             redis_manager=redis_manager,
             redis_keys=RedisKeys(settings.redis_prefix),
-        )
-        await service.reschedule(trigger="daily_refresh")
-        await session.commit()
+    )
+    await service.reschedule(trigger="daily_refresh")
 
 
 @asynccontextmanager

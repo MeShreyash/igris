@@ -8,12 +8,13 @@ import '../models/igris_goal.dart';
 import '../models/igris_mvp_stats.dart';
 import '../models/task.dart';
 import '../models/timeline_block.dart';
+import 'beta_identity_client.dart';
 
 const _unset = Object();
 
 class ApiService {
   ApiService({http.Client? client, String? baseUrl})
-      : _client = client ?? http.Client(),
+      : _client = BetaIdentityClient(client ?? http.Client()),
         _baseUrl = baseUrl ?? AppConfig.apiBaseUrl;
 
   final http.Client _client;

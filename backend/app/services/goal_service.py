@@ -18,7 +18,11 @@ class GoalService:
         self.task_repository = task_repository
 
     async def create_goal(self, payload: GoalCreate) -> Goal:
-        goal = Goal(name=payload.name, priority=payload.priority)
+        goal = Goal(
+            user_id=self.goal_repository.user_id,
+            name=payload.name,
+            priority=payload.priority,
+        )
         return await self.goal_repository.create(goal)
 
     async def list_goals(self) -> list[Goal]:

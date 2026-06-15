@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from time import monotonic
 
 from fastapi import WebSocket
+from uuid import UUID
 
 from app.core.logging import get_logger
 
@@ -16,6 +17,7 @@ logger = get_logger(__name__)
 @dataclass(slots=True)
 class ConnectionState:
     websocket: WebSocket
+    user_id: UUID
     last_seen: float = field(default_factory=monotonic)
 
 
@@ -25,10 +27,10 @@ class TimelineHub:
         self._lock = asyncio.Lock()
         self._heartbeat_task: asyncio.Task[None] | None = None
 
-    async def connect(self, websocket: WebSocket) -> None:
+    async def connect(self, websocket: WebSocket, user_id: UUID) -> None:
         await websocket.accept()
         async with self._lock:
-            self._connections[websocket] = ConnectionState(websocket=websocket)
+            self._connections[websocket] = ConnectionState(websocket=websocket, user_id=user_id)
         await self._safe_send(websocket, {"type": "timeline.connected"})
 
     async def disconnect(self, websocket: WebSocket) -> None:
@@ -43,9 +45,13 @@ class TimelineHub:
             if state is not None:
                 state.last_seen = monotonic()
 
-    async def broadcast(self, payload: dict) -> None:
+    async def broadcast(self, payload: dict, *, user_id: UUID | None = None) -> None:
         async with self._lock:
-            connections = list(self._connections.values())
+            connections = [
+                connection
+                for connection in self._connections.values()
+                if user_id is None or connection.user_id == user_id
+            ]
         stale: list[WebSocket] = []
         for connection in connections:
             try:

@@ -4,6 +4,7 @@ from datetime import date, datetime, timezone
 from uuid import UUID
 
 from app.core.logging import get_logger
+from app.core.identity import SYSTEM_USER_ID
 from app.domain.timeline import DaySchedule, TimeBlock
 from app.models.enums import TimeBlockKind
 from app.repositories.timeline_repository import RedisTimelineRepository
@@ -11,14 +12,13 @@ from app.repositories.time_block_repository import TimeBlockRepository
 from app.schemas.timeline import DayScheduleRead, TimeBlockRead
 
 logger = get_logger(__name__)
-SYSTEM_USER_ID = UUID("00000000-0000-0000-0000-000000000001")
 
 
 class TimelineService:
     def __init__(
         self,
         time_block_repository: TimeBlockRepository,
-        redis_timeline_repository: RedisTimelineRepository | None = None,
+        redis_timeline_repository: RedisTimelineRepository | None,
         user_id: UUID = SYSTEM_USER_ID,
     ) -> None:
         self.time_block_repository = time_block_repository

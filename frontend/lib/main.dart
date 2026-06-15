@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'providers/igris_app_state.dart';
+import 'core/beta_identity.dart';
 import 'screens/igris_shell.dart';
 import 'theme/app_theme.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await BetaIdentity.initialize();
   runApp(const IgrisApp());
 }
 

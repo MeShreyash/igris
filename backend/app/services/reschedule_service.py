@@ -6,6 +6,7 @@ import asyncio
 from uuid import UUID
 
 from app.core.config import settings
+from app.core.identity import SYSTEM_USER_ID
 from app.core.exceptions import ServiceUnavailableError
 from app.core.logging import get_logger
 from app.models.enums import TaskStatus, TimeBlockKind
@@ -48,7 +49,11 @@ class RescheduleService:
         start_date = target_date or datetime.now(timezone.utc).date()
         total_days = horizon_days or settings.default_schedule_horizon_days
         days = [start_date.fromordinal(start_date.toordinal() + offset) for offset in range(total_days)]
-        lock_key = self.redis_keys.lock("timeline-rebuild", f"{start_date.isoformat()}:{total_days}")
+        user_id = getattr(self.task_repository, "user_id", SYSTEM_USER_ID)
+        lock_key = self.redis_keys.lock(
+            "timeline-rebuild",
+            f"{user_id}:{start_date.isoformat()}:{total_days}",
+        )
         logger.info(
             "reschedule_started",
             extra={
@@ -105,12 +110,14 @@ class RescheduleService:
                 ) from exc
 
         if schedules:
-            await timeline_hub.broadcast(
-                {
+            payload = {
                     "type": "timeline.updated",
                     "schedule": schedules[0].model_dump(mode="json"),
                 }
-            )
+            try:
+                await timeline_hub.broadcast(payload, user_id=user_id)
+            except TypeError:
+                await timeline_hub.broadcast(payload)
         logger.info(
             "reschedule_completed",
             extra={

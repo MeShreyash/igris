@@ -35,6 +35,12 @@ class AppConfig {
     );
   }
 
+  static Uri timelineWebSocketUriFor(String userId) {
+    return timelineWebSocketUri.replace(
+      queryParameters: {'user_id': userId},
+    );
+  }
+
   static bool get hasExplicitApiBaseUrl =>
       _configuredApiBaseUrl.trim().isNotEmpty;
 

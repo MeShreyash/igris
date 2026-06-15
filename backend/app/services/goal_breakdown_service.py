@@ -4,15 +4,13 @@ from datetime import datetime, time, timezone
 from uuid import UUID
 
 from app.goal_breakdown.models import ActionTask, GoalInput, GoalPlan, PlanningMetadata
+from app.core.identity import SYSTEM_USER_ID
 from app.goal_breakdown.orchestrator import GoalBreakdownOrchestrator
 from app.models.enums import EnergyLevel, TaskPriority
 from app.models.goal import Goal
 from app.schemas.task import TaskCreate, TaskRead
 from app.services.goal_service import GoalService
 from app.services.task_service import TaskService
-
-SYSTEM_USER_ID = UUID("00000000-0000-0000-0000-000000000001")
-
 
 class GoalBreakdownService:
     def __init__(
@@ -72,7 +70,7 @@ class GoalBreakdownService:
     ) -> GoalInput:
         return GoalInput(
             id=goal.id,
-            user_id=SYSTEM_USER_ID,
+            user_id=goal.user_id or SYSTEM_USER_ID,
             title=goal.name,
             description=description,
             metadata=metadata or PlanningMetadata(),

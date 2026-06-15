@@ -174,6 +174,25 @@ APK or signing key.
 
 ## 5. Post-deployment smoke test
 
+### Beta user identity
+
+The Flutter app generates an anonymous beta identity on first launch, persists
+it in browser/device preferences, and sends it on every REST request:
+
+```text
+X-Igris-User-Id: beta-<random-id>
+```
+
+The timeline WebSocket sends the same identity as the `user_id` query
+parameter. In production, scoped API and WebSocket routes reject missing or
+invalid identities. Local development without a header falls back to the
+legacy system user so existing demo data remains accessible.
+
+To test two isolated users with `curl`, send two different safe header values.
+To reset a beta identity, clear the site's local storage on web or clear the
+Igris app data/reinstall the beta APK on Android. Resetting identity starts a
+new empty data scope; it does not delete the previous scope.
+
 Run read-only checks first:
 
 ```bash

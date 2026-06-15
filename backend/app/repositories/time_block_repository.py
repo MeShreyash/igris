@@ -11,10 +11,13 @@ from app.models.time_block import TimeBlock
 
 
 class TimeBlockRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, user_id: UUID) -> None:
         self.session = session
+        self.user_id = user_id
 
     async def create_many(self, blocks: list[TimeBlock]) -> list[TimeBlock]:
+        for block in blocks:
+            block.user_id = self.user_id
         self.session.add_all(blocks)
         await self.session.flush()
         return blocks
@@ -22,7 +25,10 @@ class TimeBlockRepository:
     async def list_for_date(self, target_date: date) -> list[TimeBlock]:
         result = await self.session.execute(
             select(TimeBlock)
-            .where(func.date(TimeBlock.start_time) == target_date)
+            .where(
+                func.date(TimeBlock.start_time) == target_date,
+                TimeBlock.user_id == self.user_id,
+            )
             .order_by(TimeBlock.start_time.asc())
         )
         return list(result.scalars())
@@ -39,6 +45,7 @@ class TimeBlockRepository:
             func.date(TimeBlock.start_time).in_(dates),
             TimeBlock.auto_generated.is_(True),
             TimeBlock.locked.is_(False),
+            TimeBlock.user_id == self.user_id,
         )
         if preserve_ids:
             statement = statement.where(TimeBlock.id.notin_(preserve_ids))
@@ -52,6 +59,7 @@ class TimeBlockRepository:
             .where(
                 func.date(TimeBlock.start_time).in_(dates),
                 TimeBlock.locked.is_(True),
+                TimeBlock.user_id == self.user_id,
             )
             .order_by(TimeBlock.start_time.asc())
         )
@@ -59,12 +67,15 @@ class TimeBlockRepository:
 
     async def reassign_task_blocks(self, task_id: UUID) -> list[TimeBlock]:
         result = await self.session.execute(
-            select(TimeBlock).where(TimeBlock.task_id == task_id).order_by(TimeBlock.start_time.asc())
+            select(TimeBlock)
+            .where(TimeBlock.task_id == task_id, TimeBlock.user_id == self.user_id)
+            .order_by(TimeBlock.start_time.asc())
         )
         return list(result.scalars())
 
     async def create_buffer_block(self, start_time: datetime, end_time: datetime) -> TimeBlock:
         block = TimeBlock(
+            user_id=self.user_id,
             task_id=None,
             start_time=start_time,
             end_time=end_time,

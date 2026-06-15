@@ -66,10 +66,12 @@ class RedisTaskRepository:
 
 
 class SqlAlchemyTaskRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, user_id: UUID) -> None:
         self.session = session
+        self.user_id = user_id
 
     async def create(self, task: Task) -> Task:
+        task.user_id = self.user_id
         self.session.add(task)
         await self.session.flush()
         await self.session.refresh(task, attribute_names=["goal", "pomodoro_sessions", "time_blocks"])
@@ -83,7 +85,7 @@ class SqlAlchemyTaskRepository:
                 selectinload(Task.pomodoro_sessions),
                 selectinload(Task.time_blocks),
             )
-            .where(Task.id == task_id)
+            .where(Task.id == task_id, Task.user_id == self.user_id)
         )
         return result.scalars().first()
 
@@ -95,6 +97,7 @@ class SqlAlchemyTaskRepository:
                 selectinload(Task.pomodoro_sessions),
                 selectinload(Task.time_blocks),
             )
+            .where(Task.user_id == self.user_id)
             .order_by(
                 Task.today_order.asc().nulls_last(),
                 Task.queue_order.asc().nulls_last(),
@@ -108,12 +111,17 @@ class SqlAlchemyTaskRepository:
 
     async def count_goal_tasks(self, goal_id: UUID) -> int:
         result = await self.session.execute(
-            select(func.count()).select_from(Task).where(Task.goal_id == goal_id)
+            select(func.count()).select_from(Task).where(
+                Task.goal_id == goal_id,
+                Task.user_id == self.user_id,
+            )
         )
         return int(result.scalar_one())
 
     async def max_queue_order(self) -> int:
-        result = await self.session.execute(select(func.max(Task.queue_order)))
+        result = await self.session.execute(
+            select(func.max(Task.queue_order)).where(Task.user_id == self.user_id)
+        )
         value = result.scalar_one()
         return int(value or 0)
 

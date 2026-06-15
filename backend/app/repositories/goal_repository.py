@@ -54,22 +54,28 @@ class RedisGoalRepository:
 
 
 class SqlAlchemyGoalRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, user_id: UUID) -> None:
         self.session = session
+        self.user_id = user_id
 
     async def create(self, goal: Goal) -> Goal:
+        goal.user_id = self.user_id
         self.session.add(goal)
         await self.session.flush()
         await self.session.refresh(goal)
         return goal
 
     async def get(self, goal_id: UUID) -> Goal | None:
-        result = await self.session.execute(select(Goal).where(Goal.id == goal_id))
+        result = await self.session.execute(
+            select(Goal).where(Goal.id == goal_id, Goal.user_id == self.user_id)
+        )
         return result.scalars().first()
 
     async def list_all(self) -> list[Goal]:
         result = await self.session.execute(
-            select(Goal).order_by(Goal.priority.asc(), Goal.created_at.asc())
+            select(Goal)
+            .where(Goal.user_id == self.user_id)
+            .order_by(Goal.priority.asc(), Goal.created_at.asc())
         )
         return list(result.scalars())
 

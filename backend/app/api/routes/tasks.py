@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.identity import resolve_user_id
 from app.api.deps import get_db_session, get_pomodoro_service, get_reschedule_service, get_task_service
 from app.schemas.pomodoro import PomodoroSessionRead, PomodoroStartRequest, PomodoroStopRequest
 from app.schemas.task import TaskActionResponse, TaskAnalytics, TaskCreate, TaskRead, TaskReorderRequest, TaskUpdate
@@ -16,9 +17,10 @@ router = APIRouter()
 async def create_task(
     payload: TaskCreate,
     session: AsyncSession = Depends(get_db_session),
+    user_id: UUID = Depends(resolve_user_id),
 ) -> TaskRead:
-    task_service = get_task_service(session)
-    reschedule_service = get_reschedule_service(session)
+    task_service = get_task_service(session, user_id)
+    reschedule_service = get_reschedule_service(session, user_id)
     task = await task_service.create_task(payload)
     await session.flush()
     await reschedule_service.reschedule(trigger="task_created")
@@ -29,8 +31,9 @@ async def create_task(
 @router.get("", response_model=list[TaskRead])
 async def list_tasks(
     session: AsyncSession = Depends(get_db_session),
+    user_id: UUID = Depends(resolve_user_id),
 ) -> list[TaskRead]:
-    service = get_task_service(session)
+    service = get_task_service(session, user_id)
     tasks = await service.list_tasks()
     return [await service.serialize_task(task) for task in tasks]
 
@@ -39,9 +42,10 @@ async def list_tasks(
 async def reorder_tasks(
     payload: TaskReorderRequest,
     session: AsyncSession = Depends(get_db_session),
+    user_id: UUID = Depends(resolve_user_id),
 ) -> list[TaskRead]:
-    task_service = get_task_service(session)
-    reschedule_service = get_reschedule_service(session)
+    task_service = get_task_service(session, user_id)
+    reschedule_service = get_reschedule_service(session, user_id)
     tasks = await task_service.reorder_tasks(payload.tasks)
     await session.flush()
     await reschedule_service.reschedule(trigger="task_reordered")
@@ -54,9 +58,10 @@ async def update_task(
     task_id: UUID,
     payload: TaskUpdate,
     session: AsyncSession = Depends(get_db_session),
+    user_id: UUID = Depends(resolve_user_id),
 ) -> TaskRead:
-    task_service = get_task_service(session)
-    reschedule_service = get_reschedule_service(session)
+    task_service = get_task_service(session, user_id)
+    reschedule_service = get_reschedule_service(session, user_id)
     task = await task_service.update_task(task_id, payload)
     await session.flush()
     await reschedule_service.reschedule(trigger="task_updated")
@@ -68,9 +73,10 @@ async def update_task(
 async def delete_task(
     task_id: UUID,
     session: AsyncSession = Depends(get_db_session),
+    user_id: UUID = Depends(resolve_user_id),
 ) -> dict[str, str]:
-    task_service = get_task_service(session)
-    reschedule_service = get_reschedule_service(session)
+    task_service = get_task_service(session, user_id)
+    reschedule_service = get_reschedule_service(session, user_id)
     response = await task_service.delete_task(task_id)
     await session.flush()
     await reschedule_service.reschedule(trigger="task_deleted")
@@ -83,8 +89,9 @@ async def start_pomodoro(
     task_id: UUID,
     payload: PomodoroStartRequest,
     session: AsyncSession = Depends(get_db_session),
+    user_id: UUID = Depends(resolve_user_id),
 ) -> PomodoroSessionRead:
-    service = get_pomodoro_service(session)
+    service = get_pomodoro_service(session, user_id)
     item = await service.start(task_id, is_break=payload.is_break)
     await session.commit()
     return service.serialize(item)
@@ -95,8 +102,9 @@ async def stop_pomodoro(
     task_id: UUID,
     payload: PomodoroStopRequest,
     session: AsyncSession = Depends(get_db_session),
+    user_id: UUID = Depends(resolve_user_id),
 ) -> PomodoroSessionRead:
-    service = get_pomodoro_service(session)
+    service = get_pomodoro_service(session, user_id)
     item = await service.stop(task_id, ended_at=payload.ended_at)
     await session.commit()
     return service.serialize(item)
@@ -106,8 +114,9 @@ async def stop_pomodoro(
 async def list_sessions(
     task_id: UUID,
     session: AsyncSession = Depends(get_db_session),
+    user_id: UUID = Depends(resolve_user_id),
 ) -> list[PomodoroSessionRead]:
-    service = get_pomodoro_service(session)
+    service = get_pomodoro_service(session, user_id)
     items = await service.list_sessions(task_id)
     return [service.serialize(item) for item in items]
 
@@ -116,6 +125,7 @@ async def list_sessions(
 async def get_task_analytics(
     task_id: UUID,
     session: AsyncSession = Depends(get_db_session),
+    user_id: UUID = Depends(resolve_user_id),
 ) -> TaskAnalytics:
-    service = get_task_service(session)
+    service = get_task_service(session, user_id)
     return await service.build_analytics(task_id)

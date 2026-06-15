@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -54,14 +55,14 @@ async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 
-def get_goal_service(session: AsyncSession) -> GoalService:
+def get_goal_service(session: AsyncSession, user_id: UUID) -> GoalService:
     return GoalService(
-        goal_repository=GoalRepository(session),
-        task_repository=TaskRepository(session),
+        goal_repository=GoalRepository(session, user_id),
+        task_repository=TaskRepository(session, user_id),
     )
 
 
-def get_goal_breakdown_service(session: AsyncSession) -> GoalBreakdownService:
+def get_goal_breakdown_service(session: AsyncSession, user_id: UUID) -> GoalBreakdownService:
     progression_engine = ProgressiveDifficultyEngine()
     orchestrator = GoalBreakdownOrchestrator(
         intelligence_engine=GoalIntelligenceEngine(),
@@ -75,45 +76,46 @@ def get_goal_breakdown_service(session: AsyncSession) -> GoalBreakdownService:
         adaptation_engine=AdaptivePlanningEngine(),
     )
     return GoalBreakdownService(
-        goal_service=get_goal_service(session),
-        task_service=get_task_service(session),
+        goal_service=get_goal_service(session, user_id),
+        task_service=get_task_service(session, user_id),
         orchestrator=orchestrator,
     )
 
 
-def get_task_service(session: AsyncSession) -> TaskService:
+def get_task_service(session: AsyncSession, user_id: UUID) -> TaskService:
     return TaskService(
-        task_repository=TaskRepository(session),
-        goal_repository=GoalRepository(session),
-        pomodoro_repository=PomodoroRepository(session),
+        task_repository=TaskRepository(session, user_id),
+        goal_repository=GoalRepository(session, user_id),
+        pomodoro_repository=PomodoroRepository(session, user_id),
         scoring_engine=ScoringEngine(),
         progress_engine=ProgressEngine(),
     )
 
 
-def get_pomodoro_service(session: AsyncSession) -> PomodoroService:
+def get_pomodoro_service(session: AsyncSession, user_id: UUID) -> PomodoroService:
     return PomodoroService(
-        task_repository=TaskRepository(session),
-        pomodoro_repository=PomodoroRepository(session),
+        task_repository=TaskRepository(session, user_id),
+        pomodoro_repository=PomodoroRepository(session, user_id),
     )
 
 
-def get_timeline_service(session: AsyncSession) -> TimelineService:
+def get_timeline_service(session: AsyncSession, user_id: UUID) -> TimelineService:
     return TimelineService(
-        TimeBlockRepository(session),
+        TimeBlockRepository(session, user_id),
         RedisTimelineRepository(redis_manager, RedisKeys(settings.redis_prefix)),
+        user_id,
     )
 
 
-def get_reschedule_service(session: AsyncSession) -> RescheduleService:
+def get_reschedule_service(session: AsyncSession, user_id: UUID) -> RescheduleService:
     weights = build_scheduling_weights()
     heuristics = SchedulingHeuristics(weights)
     workload_analyzer = WorkloadAnalyzer()
     timeline_builder = TimelineBuilder()
     task_placement_engine = TaskPlacementEngine(heuristics)
     return RescheduleService(
-        task_repository=TaskRepository(session),
-        time_block_repository=TimeBlockRepository(session),
+        task_repository=TaskRepository(session, user_id),
+        time_block_repository=TimeBlockRepository(session, user_id),
         adaptive_runtime=AdaptiveScheduleRuntime(
             bridge=SqlAlchemySchedulingBridge(),
             orchestrator=AdaptiveSchedulingOrchestrator(
@@ -129,26 +131,26 @@ def get_reschedule_service(session: AsyncSession) -> RescheduleService:
             placement_engine=task_placement_engine,
             time_block_manager=TimeBlockManager(),
         ),
-        timeline_service=get_timeline_service(session),
+        timeline_service=get_timeline_service(session, user_id),
         redis_manager=redis_manager,
         redis_keys=RedisKeys(settings.redis_prefix),
     )
 
 
-def get_stats_service(session: AsyncSession) -> StatsService:
+def get_stats_service(session: AsyncSession, user_id: UUID) -> StatsService:
     return StatsService(
-        task_repository=TaskRepository(session),
-        goal_repository=GoalRepository(session),
+        task_repository=TaskRepository(session, user_id),
+        goal_repository=GoalRepository(session, user_id),
     )
 
 
-def get_assistant_service(session: AsyncSession) -> AssistantService:
-    task_service = get_task_service(session)
-    goal_service = get_goal_service(session)
-    timeline_service = get_timeline_service(session)
-    reschedule_service = get_reschedule_service(session)
-    stats_service = get_stats_service(session)
-    goal_breakdown_service = get_goal_breakdown_service(session)
+def get_assistant_service(session: AsyncSession, user_id: UUID) -> AssistantService:
+    task_service = get_task_service(session, user_id)
+    goal_service = get_goal_service(session, user_id)
+    timeline_service = get_timeline_service(session, user_id)
+    reschedule_service = get_reschedule_service(session, user_id)
+    stats_service = get_stats_service(session, user_id)
+    goal_breakdown_service = get_goal_breakdown_service(session, user_id)
     return AssistantService(
         task_service=task_service,
         context_builder=AssistantContextBuilder(

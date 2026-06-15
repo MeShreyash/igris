@@ -15,6 +15,12 @@ class Task(Base, TimestampMixin):
     __tablename__ = "tasks"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=False,
+        index=True,
+        default=lambda: uuid.UUID("00000000-0000-0000-0000-000000000001"),
+    )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     duration: Mapped[int] = mapped_column(Integer, nullable=False)
     priority: Mapped[TaskPriority] = mapped_column(Enum(TaskPriority, name="task_priority"), nullable=False)

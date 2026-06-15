@@ -8,4 +8,10 @@ void main() {
     expect(uri.path, endsWith('/api/v1/timeline/ws'));
     expect(uri.scheme, anyOf('ws', 'wss'));
   });
+
+  test('timeline WebSocket includes beta user scope', () {
+    final uri = AppConfig.timelineWebSocketUriFor('beta-test-user');
+
+    expect(uri.queryParameters['user_id'], 'beta-test-user');
+  });
 }

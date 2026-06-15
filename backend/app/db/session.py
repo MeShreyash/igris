@@ -34,7 +34,21 @@ async def init_db() -> None:
 
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
+        await _sync_user_scope_columns(connection)
         await _sync_postgres_enums(connection)
+
+
+async def _sync_user_scope_columns(connection) -> None:
+    legacy_user = "00000000-0000-0000-0000-000000000001"
+    for table in ("goals", "tasks", "time_blocks"):
+        statements = (
+            f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS user_id UUID",
+            f"UPDATE {table} SET user_id = '{legacy_user}'::uuid WHERE user_id IS NULL",
+            f"ALTER TABLE {table} ALTER COLUMN user_id SET NOT NULL",
+            f"CREATE INDEX IF NOT EXISTS ix_{table}_user_id ON {table} (user_id)",
+        )
+        for statement in statements:
+            await connection.execute(text(statement))
 
 
 async def _sync_postgres_enums(connection) -> None:
