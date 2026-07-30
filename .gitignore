@@ -14,6 +14,11 @@ build/
 *.pyo
 *.log
 backend/.venv/
+backend/.venv39/
+backend/*.db
+backend/*.db-journal
+backend/*.db-shm
+backend/*.db-wal
 frontend/.dart_tool/
 frontend/build/
 

@@ -21,6 +21,11 @@ class RedisManager:
         self._pool: ConnectionPool | None = None
         self._client: Redis | None = None
         self._init_lock = asyncio.Lock()
+        # Fallback per-key asyncio locks used when Redis is not configured.
+        # Keeps the reschedule service race-free in single-process deployments
+        # without requiring a Redis instance.
+        self._local_locks: dict[str, asyncio.Lock] = {}
+        self._local_locks_guard = asyncio.Lock()
 
     async def initialize(self) -> None:
         if self._client is not None:
@@ -97,6 +102,10 @@ class RedisManager:
             self._pool = None
 
     async def is_healthy(self) -> bool:
+        # If Redis is optional and never initialized, treat the system as
+        # healthy so /ready still returns 200.
+        if not settings.redis_required and self._client is None:
+            return True
         try:
             return await self.ping()
         except Exception:
@@ -125,8 +134,24 @@ class RedisManager:
 
         await self.execute(_release, operation="redis_lock_release")
 
+    async def _get_local_lock(self, key: str) -> asyncio.Lock:
+        async with self._local_locks_guard:
+            lock = self._local_locks.get(key)
+            if lock is None:
+                lock = asyncio.Lock()
+                self._local_locks[key] = lock
+            return lock
+
     @asynccontextmanager
     async def lock(self, key: str, *, ttl_seconds: int):
+        # When Redis is not required, use a process-local asyncio lock so the
+        # reschedule pipeline stays serialized without needing a running Redis.
+        if not settings.redis_required and self._client is None:
+            local_lock = await self._get_local_lock(key)
+            async with local_lock:
+                yield
+            return
+
         token = await self.acquire_lock(key, ttl_seconds=ttl_seconds)
         if token is None:
             raise SchedulingBusyError(details={"lock_key": key})

@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     debug: bool = Field(default=True, alias="DEBUG")
     api_v1_prefix: str = Field(default="/api/v1", alias="API_V1_PREFIX")
     database_url: str = Field(
-        default="postgresql+asyncpg://igris:igris@localhost:5432/igris",
+        default="sqlite+aiosqlite:///./igris.db",
         alias="DATABASE_URL",
     )
     secret_key: str = Field(default="change-me-in-production", alias="SECRET_KEY")
@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     openai_model: str = Field(default="gpt-5-mini", alias="OPENAI_MODEL")
     redis_url: str = Field(default="redis://localhost:6379/0", alias="REDIS_URL")
     redis_prefix: str = Field(default="igris", alias="REDIS_PREFIX")
-    redis_required: bool = Field(default=True, alias="REDIS_REQUIRED")
+    redis_required: bool = Field(default=False, alias="REDIS_REQUIRED")
     redis_pool_max_connections: int = Field(default=100, alias="REDIS_POOL_MAX_CONNECTIONS")
     redis_socket_timeout_seconds: float = Field(default=5.0, alias="REDIS_SOCKET_TIMEOUT_SECONDS")
     redis_connect_timeout_seconds: float = Field(default=5.0, alias="REDIS_CONNECT_TIMEOUT_SECONDS")
@@ -153,7 +153,15 @@ class Settings(BaseSettings):
             return value.replace("postgresql+psycopg://", "postgresql+asyncpg://", 1)
         if value.startswith("postgresql://"):
             return value.replace("postgresql://", "postgresql+asyncpg://", 1)
+        # Auto-upgrade sync SQLite URLs to the async aiosqlite driver so the
+        # webapp works out of the box without requiring Postgres.
+        if value.startswith("sqlite:///"):
+            return value.replace("sqlite:///", "sqlite+aiosqlite:///", 1)
         return value
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.database_url.startswith("sqlite")
 
     @field_validator("cors_origins", mode="before")
     @classmethod

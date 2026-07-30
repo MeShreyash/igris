@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import FileResponse, ORJSONResponse
+from fastapi.staticfiles import StaticFiles
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
@@ -107,6 +109,27 @@ app.add_middleware(
 app.include_router(api_router, prefix=settings.api_v1_prefix)
 register_http_middleware(app)
 register_exception_handlers(app)
+
+# Serve the bundled single-page webapp so `python -m uvicorn app.main:app` gives
+# the user a working UI at http://127.0.0.1:8000/ without any frontend build.
+_WEBUI_DIR = Path(__file__).resolve().parent.parent / "webui"
+if _WEBUI_DIR.exists():
+    app.mount(
+        "/assets",
+        StaticFiles(directory=_WEBUI_DIR / "assets", check_dir=False),
+        name="assets",
+    )
+
+    @app.get("/", include_in_schema=False)
+    async def serve_index() -> FileResponse:
+        return FileResponse(_WEBUI_DIR / "index.html")
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon() -> Response:
+        icon = _WEBUI_DIR / "favicon.ico"
+        if icon.exists():
+            return FileResponse(icon)
+        return Response(status_code=204)
 
 
 @app.get("/health", tags=["health"])
