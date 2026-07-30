@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0a0d12" />
+  <title>Igris — Personal Scheduler</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/style.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- ============ SIDEBAR ============ -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">
+          <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 2L3 7v10l9 5 9-5V7l-9-5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M12 22V12M12 12l9-5M12 12L3 7" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">Igris</div>
+          <div class="brand-sub">Personal scheduler</div>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="section-label">Overview</div>
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-icon accent">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+            </div>
+            <div class="stat-body">
+              <div class="stat-value" id="statActive">0</div>
+              <div class="stat-label">Active</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon success">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            </div>
+            <div class="stat-body">
+              <div class="stat-value" id="statDone">0</div>
+              <div class="stat-label">Done today</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon warning">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            </div>
+            <div class="stat-body">
+              <div class="stat-value" id="statPlanned">0m</div>
+              <div class="stat-label">Planned</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="section-header">
+          <div class="section-label">Goals</div>
+          <button class="icon-btn" id="newGoalBtn" title="New goal">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+        <ul id="goalsList" class="goal-list"></ul>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="status-indicator">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">Connecting…</span>
+        </div>
+        <a href="/docs" target="_blank" class="footer-link" title="API docs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        </a>
+      </div>
+    </aside>
+
+    <!-- ============ MAIN CONTENT ============ -->
+    <main class="main">
+      <header class="main-header">
+        <div>
+          <div class="greeting" id="greeting">Hello</div>
+          <h1 class="page-title" id="pageTitle">Today</h1>
+        </div>
+        <div class="header-actions">
+          <button class="btn btn--ghost" id="rescheduleBtn" title="Rebuild timeline (R)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+            <span>Rebuild</span>
+          </button>
+          <button class="btn btn--primary" id="newTaskBtn" title="New task (N)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            <span>New task</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="content-grid">
+        <!-- Tasks column -->
+        <section class="tasks-section">
+          <div class="section-controls">
+            <div class="tabs" role="tablist">
+              <button class="tab tab--active" data-filter="active" role="tab">
+                Active <span class="tab-count" id="countActive">0</span>
+              </button>
+              <button class="tab" data-filter="completed" role="tab">
+                Done <span class="tab-count" id="countDone">0</span>
+              </button>
+              <button class="tab" data-filter="all" role="tab">
+                All <span class="tab-count" id="countAll">0</span>
+              </button>
+            </div>
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="text" id="taskSearch" placeholder="Filter tasks…" />
+            </div>
+          </div>
+
+          <ul id="taskList" class="task-list"></ul>
+
+          <div id="taskEmpty" class="empty-state hidden">
+            <div class="empty-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+            </div>
+            <div class="empty-title">No tasks yet</div>
+            <div class="empty-body">Add your first task and Igris will schedule it into your day.</div>
+            <button class="btn btn--primary btn--small" id="emptyAddBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              Add a task
+            </button>
+          </div>
+        </section>
+
+        <!-- Sidebar column: timeline + assistant -->
+        <aside class="side-column">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <div class="panel-title">Timeline</div>
+                <div class="panel-sub" id="timelineMeta">Today</div>
+              </div>
+            </div>
+            <div class="timeline" id="timeline"></div>
+            <div id="timelineEmpty" class="empty-inline hidden">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              <span>No scheduled blocks yet</span>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <div class="panel-title">Assistant</div>
+                <div class="panel-sub">Natural language commands</div>
+              </div>
+            </div>
+            <div class="assistant">
+              <div id="assistantHistory" class="assistant-history"></div>
+              <div class="assistant-suggestions" id="assistantSuggestions">
+                <button class="suggestion">add task review notes tomorrow 5pm high priority</button>
+                <button class="suggestion">reschedule</button>
+                <button class="suggestion">create goal Learn Rust</button>
+              </div>
+              <form id="assistantForm" class="assistant-input">
+                <textarea id="assistantMessage" rows="1" placeholder="Tell Igris what to do…" required></textarea>
+                <button class="btn btn--primary btn--icon" type="submit" title="Send">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                </button>
+              </form>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <!-- ============ MODAL: New task ============ -->
+  <div class="modal hidden" id="taskModal" role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="taskModalTitle">New task</h2>
+        <button class="icon-btn" data-close title="Close (Esc)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="taskForm" class="modal-body">
+        <label class="field field--big">
+          <span class="field-label">Title</span>
+          <input type="text" id="taskTitle" required maxlength="255" placeholder="What do you need to do?" autocomplete="off" />
+        </label>
+
+        <div class="field-row">
+          <label class="field">
+            <span class="field-label">Duration</span>
+            <div class="input-with-suffix">
+              <input type="number" id="taskDuration" min="5" max="1440" step="5" value="60" required />
+              <span class="input-suffix">min</span>
+            </div>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Deadline</span>
+            <input type="datetime-local" id="taskDeadline" />
+          </label>
+        </div>
+
+        <div class="field">
+          <span class="field-label">Priority</span>
+          <div class="segmented" role="radiogroup" id="prioritySelector">
+            <button type="button" class="segment priority-1" data-value="1" role="radio">Very high</button>
+            <button type="button" class="segment priority-2" data-value="2" role="radio">High</button>
+            <button type="button" class="segment priority-3 segment--active" data-value="3" role="radio">Medium</button>
+            <button type="button" class="segment priority-4" data-value="4" role="radio">Low</button>
+            <button type="button" class="segment priority-5" data-value="5" role="radio">Very low</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">Energy required</span>
+          <div class="segmented" role="radiogroup" id="energySelector">
+            <button type="button" class="segment" data-value="LOW" role="radio">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+              Low
+            </button>
+            <button type="button" class="segment segment--active" data-value="MEDIUM" role="radio">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+              Medium
+            </button>
+            <button type="button" class="segment" data-value="HIGH" role="radio">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+              High
+            </button>
+          </div>
+        </div>
+
+        <label class="field">
+          <span class="field-label">Goal <span class="field-hint">(optional)</span></span>
+          <select id="taskGoal">
+            <option value="">— None —</option>
+          </select>
+        </label>
+
+        <label class="checkbox">
+          <input type="checkbox" id="taskSplit" />
+          <span>Allow splitting across sessions</span>
+        </label>
+      </form>
+      <div class="modal-footer">
+        <span class="modal-hint">Press <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to add</span>
+        <div>
+          <button type="button" class="btn btn--ghost" data-close>Cancel</button>
+          <button type="submit" form="taskForm" class="btn btn--primary" id="addTaskBtn">Add task</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ MODAL: New goal ============ -->
+  <div class="modal hidden" id="goalModal" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-panel modal-panel--small">
+      <div class="modal-header">
+        <h2>New goal</h2>
+        <button class="icon-btn" data-close><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      </div>
+      <form id="goalForm" class="modal-body">
+        <label class="field field--big">
+          <span class="field-label">Name</span>
+          <input type="text" id="goalName" required maxlength="255" placeholder="e.g. Learn Rust, Ship v2" autocomplete="off" />
+        </label>
+        <div class="field">
+          <span class="field-label">Priority</span>
+          <div class="segmented" role="radiogroup" id="goalPrioritySelector">
+            <button type="button" class="segment priority-1" data-value="1" role="radio">Very high</button>
+            <button type="button" class="segment priority-2" data-value="2" role="radio">High</button>
+            <button type="button" class="segment priority-3 segment--active" data-value="3" role="radio">Medium</button>
+            <button type="button" class="segment priority-4" data-value="4" role="radio">Low</button>
+            <button type="button" class="segment priority-5" data-value="5" role="radio">Very low</button>
+          </div>
+        </div>
+      </form>
+      <div class="modal-footer">
+        <span></span>
+        <div>
+          <button type="button" class="btn btn--ghost" data-close>Cancel</button>
+          <button type="submit" form="goalForm" class="btn btn--primary">Create goal</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ MODAL: Confirm ============ -->
+  <div class="modal hidden" id="confirmModal" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-panel modal-panel--small">
+      <div class="modal-header">
+        <h2 id="confirmTitle">Are you sure?</h2>
+      </div>
+      <div class="modal-body">
+        <p id="confirmBody" class="modal-text"></p>
+      </div>
+      <div class="modal-footer">
+        <span></span>
+        <div>
+          <button type="button" class="btn btn--ghost" data-close>Cancel</button>
+          <button type="button" class="btn btn--danger" id="confirmOk">Delete</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ Toast container ============ -->
+  <div id="toastRoot" class="toast-root"></div>
+
+  <script src="/assets/app.js"></script>
+</body>
+</html>
