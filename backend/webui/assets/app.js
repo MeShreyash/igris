@@ -15,6 +15,7 @@ const state = {
   search: "",
   assistantHistory: [],
   form: { priority: 3, energy: "MEDIUM", goalPriority: 3 },
+  breakdown: { goalId: null, goalName: "", skill: 0.2, intensity: 0.5, burnout: 0.2, plan: null },
 };
 
 const PRIORITY_LABELS = {
@@ -131,6 +132,10 @@ const timelineApi = {
 const assistantApi = {
   chat: (message) => api("/assistant/chat", { method: "POST", body: { message } }),
 };
+const breakdownApi = {
+  preview: (goalId, options) => api(`/goals/${goalId}/breakdown`, { method: "POST", body: options }),
+  apply: (goalId, options) => api(`/goals/${goalId}/breakdown/apply`, { method: "POST", body: options }),
+};
 
 /* -----------------------------------------------------------
  * Formatters
@@ -220,10 +225,14 @@ function renderGoals() {
           <span class="goal-dot" style="background: ${PRIORITY_COLORS[g.priority] || "var(--p3)"}"></span>
           <span class="goal-name"></span>
           <span class="goal-count">${taskCount}</span>
-          <button class="goal-remove" title="Delete goal">${ICONS.x}</button>
+          <span class="goal-actions">
+            <button class="goal-breakdown" title="Break down into tasks">${ICONS.spark}</button>
+            <button class="goal-remove" title="Delete goal">${ICONS.x}</button>
+          </span>
         </li>
       `);
       item.querySelector(".goal-name").textContent = g.name;
+      item.querySelector(".goal-breakdown").addEventListener("click", () => openBreakdownModal(g));
       item.querySelector(".goal-remove").addEventListener("click", () => deleteGoal(g));
       list.appendChild(item);
     }
@@ -557,6 +566,164 @@ async function handleAssistant(evt) {
 }
 
 /* -----------------------------------------------------------
+ * Goal breakdown
+ * --------------------------------------------------------- */
+
+const CATEGORY_LABELS = {
+  LEARNING: "Learning", HEALTH: "Health", CAREER: "Career", FITNESS: "Fitness",
+  FINANCE: "Finance", CREATIVE: "Creative", STARTUP: "Startup", HABIT: "Habit",
+  TRANSFORMATION: "Transformation", GENERAL: "General",
+};
+
+function openBreakdownModal(goal) {
+  state.breakdown = { goalId: goal.id, goalName: goal.name, skill: 0.2, intensity: 0.5, burnout: 0.2, plan: null };
+  $("breakdownGoalName").textContent = goal.name;
+  $("bdWeeklyHours").value = 6;
+  $("bdTargetDate").value = "";
+  syncSegmented("bdSkillSelector", "0.2");
+  syncSegmented("bdIntensitySelector", "0.5");
+  syncSegmented("bdBurnoutSelector", "0.2");
+  $("breakdownPreview").classList.add("hidden");
+  $("breakdownPreview").innerHTML = "";
+  $("breakdownLoading").classList.add("hidden");
+  $("bdApplyBtn").classList.add("hidden");
+  $("breakdownSummary").textContent = "";
+  openModal("breakdownModal");
+}
+
+function currentBreakdownOptions() {
+  const targetDate = $("bdTargetDate").value;
+  return {
+    weekly_availability_hours: parseFloat($("bdWeeklyHours").value) || 6,
+    target_date: targetDate || null,
+    current_skill_level: state.breakdown.skill,
+    preferred_intensity: state.breakdown.intensity,
+    burnout_risk: state.breakdown.burnout,
+  };
+}
+
+async function generateBreakdown() {
+  const { goalId } = state.breakdown;
+  if (!goalId) return;
+  const btn = $("bdGenerateBtn");
+  btn.disabled = true;
+  $("breakdownPreview").classList.add("hidden");
+  $("breakdownLoading").classList.remove("hidden");
+  $("bdApplyBtn").classList.add("hidden");
+  try {
+    const plan = await breakdownApi.preview(goalId, currentBreakdownOptions());
+    state.breakdown.plan = plan;
+    renderBreakdownPreview(plan);
+    $("breakdownLoading").classList.add("hidden");
+    $("breakdownPreview").classList.remove("hidden");
+    $("bdApplyBtn").classList.remove("hidden");
+    $("bdApplyBtn").textContent = `Add ${plan.task_count} task${plan.task_count !== 1 ? "s" : ""} to my plan`;
+    $("breakdownSummary").textContent =
+      `${plan.objective_count} objectives · ${plan.milestone_count} milestones · ${plan.task_count} tasks · ~${plan.blueprint.estimated_horizon_weeks} weeks`;
+    btn.innerHTML = `${ICONS.spark} Regenerate`;
+  } catch (err) {
+    $("breakdownLoading").classList.add("hidden");
+    toast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderBreakdownPreview(plan) {
+  const wrap = $("breakdownPreview");
+  wrap.innerHTML = "";
+
+  // Blueprint
+  const bp = plan.blueprint;
+  const blueprint = el(`<div class="blueprint"></div>`);
+  blueprint.appendChild(el(`<span class="blueprint-chip accent"><strong>${escapeHtml(CATEGORY_LABELS[bp.category] || bp.category)}</strong></span>`));
+  blueprint.appendChild(el(`<span class="blueprint-chip">Complexity <strong>${escapeHtml(bp.complexity.toLowerCase())}</strong></span>`));
+  blueprint.appendChild(el(`<span class="blueprint-chip">Style <strong>${escapeHtml(bp.execution_style.toLowerCase().replace(/_/g, " "))}</strong></span>`));
+  blueprint.appendChild(el(`<span class="blueprint-chip">~<strong>${bp.estimated_horizon_weeks}</strong> weeks</span>`));
+  wrap.appendChild(blueprint);
+
+  // Objectives + milestones (roadmap)
+  const milestoneByObjective = {};
+  for (const m of plan.milestones) milestoneByObjective[m.objective_id] = m;
+
+  const objSection = el(`<div><div class="breakdown-section-title">Roadmap <span class="count-badge">${plan.objective_count}</span></div><div class="roadmap"></div></div>`);
+  const roadmap = objSection.querySelector(".roadmap");
+  for (const obj of plan.objectives) {
+    const milestone = milestoneByObjective[obj.id];
+    const item = el(`
+      <div class="roadmap-item">
+        <div class="roadmap-head">
+          <span class="roadmap-title"></span>
+          ${milestone ? `<span class="roadmap-week">Week ${milestone.target_week}</span>` : ""}
+        </div>
+        <div class="roadmap-desc"></div>
+        <div class="roadmap-outcome">${ICONS.check}<span></span></div>
+      </div>
+    `);
+    item.querySelector(".roadmap-title").textContent = obj.title;
+    item.querySelector(".roadmap-desc").textContent = obj.description;
+    item.querySelector(".roadmap-outcome span").textContent = obj.measurable_outcome;
+    roadmap.appendChild(item);
+  }
+  wrap.appendChild(objSection);
+
+  // Generated tasks
+  const taskSection = el(`<div><div class="breakdown-section-title">Tasks Igris will create <span class="count-badge">${plan.task_count}</span></div><div class="gen-tasks"></div></div>`);
+  const genTasks = taskSection.querySelector(".gen-tasks");
+  for (const t of plan.tasks) {
+    const item = el(`
+      <div class="gen-task">
+        <span class="gen-task-stage">S${t.progressive_stage}</span>
+        <div class="gen-task-body">
+          <div class="gen-task-title"></div>
+          <div class="gen-task-meta">
+            <span>${fmtDuration(t.estimated_duration)}</span>
+            <span>${escapeHtml(t.energy_requirement.toLowerCase())} energy</span>
+            <span>${escapeHtml(t.focus_requirement.toLowerCase())} focus</span>
+          </div>
+        </div>
+        ${t.quick_win ? `<span class="gen-task-qw">QUICK WIN</span>` : ""}
+      </div>
+    `);
+    item.querySelector(".gen-task-title").textContent = t.title;
+    genTasks.appendChild(item);
+  }
+  wrap.appendChild(taskSection);
+
+  // Adaptation notes
+  if (plan.adaptation_notes && plan.adaptation_notes.length) {
+    const notesSection = el(`<div><div class="breakdown-section-title">Why this shape</div><div class="adaptation-notes"></div></div>`);
+    const notes = notesSection.querySelector(".adaptation-notes");
+    for (const note of plan.adaptation_notes) {
+      const n = el(`<div class="adaptation-note">${ICONS.info}<span></span></div>`);
+      n.querySelector("span").textContent = note;
+      notes.appendChild(n);
+    }
+    wrap.appendChild(notesSection);
+  }
+}
+
+async function applyBreakdown() {
+  const { goalId } = state.breakdown;
+  if (!goalId) return;
+  const btn = $("bdApplyBtn");
+  btn.disabled = true;
+  const original = btn.textContent;
+  btn.textContent = "Adding…";
+  try {
+    const res = await breakdownApi.apply(goalId, currentBreakdownOptions());
+    closeModal("breakdownModal");
+    toast(res.message || "Tasks added", "success");
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = original;
+  }
+}
+
+/* -----------------------------------------------------------
  * Modals
  * --------------------------------------------------------- */
 
@@ -684,6 +851,13 @@ function wireGlobal() {
   wireSegmented("prioritySelector", v => { state.form.priority = parseInt(v, 10); });
   wireSegmented("energySelector", v => { state.form.energy = v; });
   wireSegmented("goalPrioritySelector", v => { state.form.goalPriority = parseInt(v, 10); });
+
+  // Breakdown modal
+  wireSegmented("bdSkillSelector", v => { state.breakdown.skill = parseFloat(v); });
+  wireSegmented("bdIntensitySelector", v => { state.breakdown.intensity = parseFloat(v); });
+  wireSegmented("bdBurnoutSelector", v => { state.breakdown.burnout = parseFloat(v); });
+  $("bdGenerateBtn").addEventListener("click", generateBreakdown);
+  $("bdApplyBtn").addEventListener("click", applyBreakdown);
 
   // Close buttons + backdrop
   document.querySelectorAll("[data-close]").forEach(btn => {

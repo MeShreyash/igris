@@ -295,6 +295,84 @@
     </div>
   </div>
 
+  <!-- ============ MODAL: Goal breakdown ============ -->
+  <div class="modal hidden" id="breakdownModal" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-panel modal-panel--wide">
+      <div class="modal-header">
+        <div>
+          <h2>Break down goal</h2>
+          <div class="modal-subtitle" id="breakdownGoalName"></div>
+        </div>
+        <button class="icon-btn" data-close><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Options -->
+        <div class="breakdown-options">
+          <div class="field-row">
+            <label class="field">
+              <span class="field-label">Weekly time available</span>
+              <div class="input-with-suffix">
+                <input type="number" id="bdWeeklyHours" min="1" max="80" step="1" value="6" />
+                <span class="input-suffix">hrs</span>
+              </div>
+            </label>
+            <label class="field">
+              <span class="field-label">Target date <span class="field-hint">(optional)</span></span>
+              <input type="date" id="bdTargetDate" />
+            </label>
+          </div>
+          <div class="field">
+            <span class="field-label">Current skill level</span>
+            <div class="segmented" role="radiogroup" id="bdSkillSelector">
+              <button type="button" class="segment segment--active" data-value="0.2" role="radio">Beginner</button>
+              <button type="button" class="segment" data-value="0.5" role="radio">Intermediate</button>
+              <button type="button" class="segment" data-value="0.8" role="radio">Advanced</button>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <span class="field-label">Intensity</span>
+              <div class="segmented" role="radiogroup" id="bdIntensitySelector">
+                <button type="button" class="segment" data-value="0.3" role="radio">Gentle</button>
+                <button type="button" class="segment segment--active" data-value="0.5" role="radio">Balanced</button>
+                <button type="button" class="segment" data-value="0.8" role="radio">Aggressive</button>
+              </div>
+            </div>
+            <div class="field">
+              <span class="field-label">Current burnout risk</span>
+              <div class="segmented" role="radiogroup" id="bdBurnoutSelector">
+                <button type="button" class="segment segment--active" data-value="0.2" role="radio">Low</button>
+                <button type="button" class="segment" data-value="0.5" role="radio">Medium</button>
+                <button type="button" class="segment" data-value="0.8" role="radio">High</button>
+              </div>
+            </div>
+          </div>
+          <button type="button" class="btn btn--primary" id="bdGenerateBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            Generate plan
+          </button>
+        </div>
+
+        <!-- Preview -->
+        <div id="breakdownPreview" class="breakdown-preview hidden"></div>
+        <div id="breakdownLoading" class="breakdown-loading hidden">
+          <div class="spinner"></div>
+          <span>Designing your plan…</span>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <span class="modal-hint" id="breakdownSummary"></span>
+        <div>
+          <button type="button" class="btn btn--ghost" data-close>Close</button>
+          <button type="button" class="btn btn--primary hidden" id="bdApplyBtn">Add tasks to my plan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ============ MODAL: Confirm ============ -->
   <div class="modal hidden" id="confirmModal" role="dialog" aria-modal="true">
     <div class="modal-backdrop" data-close></div>

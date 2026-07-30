@@ -1042,6 +1042,213 @@ kbd {
 .segment--active.priority-5 { color: var(--p5); }
 
 /* =========================================================
+   Goal breakdown modal
+   ========================================================= */
+
+.modal-panel--wide { max-width: 720px; }
+.modal-subtitle {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.breakdown-options {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.breakdown-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 40px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.spinner {
+  width: 22px;
+  height: 22px;
+  border: 2.5px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 800ms linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.breakdown-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-top: 16px;
+  animation: fadeInUp 240ms var(--ease);
+}
+
+/* Blueprint chips */
+.blueprint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.blueprint-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--bg-elev-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.blueprint-chip strong { color: var(--text); font-weight: 600; }
+.blueprint-chip.accent { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+
+.breakdown-section-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.breakdown-section-title .count-badge {
+  padding: 1px 7px;
+  background: var(--bg-elev-2);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 11px;
+  letter-spacing: 0;
+}
+
+/* Objective/milestone roadmap */
+.roadmap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.roadmap-item {
+  position: relative;
+  padding: 12px 14px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  border-left: 3px solid var(--accent);
+}
+.roadmap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.roadmap-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
+.roadmap-week {
+  font-size: 11px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.roadmap-desc { font-size: 12.5px; color: var(--text-muted); }
+.roadmap-outcome {
+  font-size: 12px;
+  color: var(--text-2);
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.roadmap-outcome svg { width: 13px; height: 13px; color: var(--success); flex-shrink: 0; }
+
+/* Generated tasks */
+.gen-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gen-task {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+.gen-task-stage {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: var(--bg-elev-2);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.gen-task-body { flex: 1; min-width: 0; }
+.gen-task-title {
+  font-size: 13px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gen-task-meta { font-size: 11px; color: var(--text-muted); display: flex; gap: 8px; margin-top: 2px; }
+.gen-task-qw {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--success);
+  background: var(--success-soft);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+/* Adaptation notes */
+.adaptation-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.adaptation-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--r-sm);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.adaptation-note svg { width: 14px; height: 14px; color: var(--accent); flex-shrink: 0; margin-top: 1px; }
+
+/* Goal item breakdown button */
+.goal-actions { display: flex; gap: 2px; align-items: center; }
+.goal-breakdown {
+  opacity: 0;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--text-muted);
+  transition: opacity var(--dur), background var(--dur), color var(--dur);
+}
+.goal-item:hover .goal-breakdown { opacity: 1; }
+.goal-breakdown:hover { background: var(--accent-soft); color: var(--accent); }
+.goal-breakdown svg { width: 14px; height: 14px; }
+
+/* =========================================================
    Toast
    ========================================================= */
 
